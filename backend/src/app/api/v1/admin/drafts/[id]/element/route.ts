@@ -7,6 +7,7 @@ import { draftFields } from "@/lib/draftfields";
 import { commitDraft } from "@/lib/drafthistory";
 import { recolorSvg, setElementAttr, setElementAttrs, setElementStyle } from "@/lib/elementstyle";
 import { repointImage } from "@/lib/draftassets";
+import { duplicateElement, removeElement } from "@/lib/elementremove";
 import { embedSrc, safeUrl } from "@/lib/elements";
 import { applyVariant, deleteSection, duplicateSection, instructSection, listSections, moveSection, toggleSection } from "@/lib/sectionstyles";
 import { setThemeVars } from "@/lib/theme";
@@ -27,6 +28,8 @@ const body = z.union([
   z.object({ op: z.literal("reuse"), from: z.string().min(1).max(600), to: z.string().min(1).max(300) }),
   z.object({ op: z.literal("theme"), vars: z.record(z.string().max(60), z.string().max(180)) }),
   z.object({ op: z.literal("section"), page: z.string().min(1).max(200), index: z.number().int().min(0).max(300), action: z.enum(["up", "down", "first", "last", "delete", "duplicate", "hide", "show"]) }),
+  z.object({ op: z.literal("remove"), ...where }),
+  z.object({ op: z.literal("duplicate"), ...where }),
   z.object({ op: z.literal("instruct"), page: z.string().min(1).max(200), index: z.number().int().min(0).max(300), instruction: z.string().trim().min(3).max(500) }),
 ]);
 
@@ -61,6 +64,8 @@ export const PUT = admin<Ctx>(async (req, c, user) => {
             : moveSection(files, d.page, d.index, d.action);
       return r.ok ? done(r.files, label) : fail(r.error, 422);
     }
+    case "remove": { const r = removeElement(files, d.page, d.path, d.tags); return r.ok ? done(r.files, "Removed an element") : fail(r.error, 422); }
+    case "duplicate": { const r = duplicateElement(files, d.page, d.path, d.tags); return r.ok ? done(r.files, "Duplicated an element") : fail(r.error, 422); }
     case "instruct": {
       if (!hasAiKey()) return fail("The AI is not connected yet. Add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY to the backend settings.", 422);
       if (await hit(`styles:${user.id}`, 20, 3_600_000)) return fail("Limit reached: 20 AI requests per hour. Try again later.", 429);

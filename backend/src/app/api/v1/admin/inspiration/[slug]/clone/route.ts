@@ -3,22 +3,33 @@ import { db, schema } from "@/db";
 import { admin, fail, json } from "@/lib/http";
 import { findRef } from "@/lib/framerrefs";
 import { cloneDemo } from "@/lib/refclone";
+import { briefSchema } from "@/lib/aibrief";
+import { hasAiKey } from "@/lib/aisite";
+import { rewriteClone } from "@/lib/clonerewrite";
+import { buildBody } from "@/lib/refbuild";
+import { hit } from "@/lib/ratelimit";
 
 export const maxDuration = 300;
-const body = z.object({ name: z.string().trim().min(2).max(80) });
+// Without a brief this is the plain copy (as before). With a brief, the copy is made the client's own: every text and picture is replaced (clonerewrite.ts).
+const body = z.object({ name: z.string().trim().min(2).max(80), brief: briefSchema.optional(), existing: buildBody.shape.existing, logo: buildBody.shape.logo, images: buildBody.shape.images, recolor: z.boolean().default(false) });
 type Ctx = { params: Promise<{ slug: string }> };
 
 /** Copies the reference's public demo into a draft. Every word, picture and style becomes a normal draft file,
-   so the person can change it with the same click-editor used anywhere else. Nothing is published from here. */
+   so the person can change it with the same click-editor used anywhere else. With a brief, the whole copy is then rewritten
+   with the client's content and pictures and made safe for phones. Nothing is published from here. */
 export const POST = admin<Ctx>(async (req, c, user) => {
   const ref = findRef((await c.params).slug); if (!ref) return fail("Reference not found", 404);
-  const { name } = body.parse(await req.json());
+  const d = body.parse(await req.json());
+  if (d.brief && !hasAiKey()) return fail("The AI is not connected yet. Add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY to the backend settings.", 422);
+  if (d.brief && await hit(`clone:${user.id}`, 6, 3_600_000)) return fail("Limit reached: 6 copies with your own content per hour. Try again later.", 429);
   try {
-    const { files, pages, assets } = await cloneDemo(ref);
-    if (!files.some((f) => /\.html?$/i.test(f.path))) return fail("No pages could be copied from this demo.", 502);
-    const source = { reference: { slug: ref.slug, name: ref.name, creator: ref.creator, url: ref.url, preview: ref.preview }, clone: { url: ref.preview, pages, assets, at: new Date().toISOString() } };
-    const [saved] = await db.insert(schema.siteDrafts).values({ name, kind: "ai", source, files, createdBy: user.id }).returning({ id: schema.siteDrafts.id });
-    await db.insert(schema.activityLogs).values({ userId: user.id, action: "DRAFT_CREATE", entity: "draft", entityId: saved.id, summary: `Copied ${pages} pages of ${ref.name} into a draft` });
-    return json({ id: saved.id, pages, assets }, 201);
+    const cloned = await cloneDemo(ref);
+    if (!cloned.files.some((f) => /\.html?$/i.test(f.path))) return fail("No pages could be copied from this demo.", 502);
+    let files = cloned.files; let report = null;
+    if (d.brief) { const r = await rewriteClone(files, d.brief, { existing: d.existing, logo: d.logo, images: d.images, color: d.recolor ? d.brief.color : undefined }); files = r.files; report = r.report; }
+    const source = { reference: { slug: ref.slug, name: ref.name, creator: ref.creator, url: ref.url, preview: ref.preview }, clone: { url: ref.preview, pages: cloned.pages, assets: cloned.assets, at: new Date().toISOString(), ...(report ? { rewrite: report } : {}) }, ...(d.brief ? { brief: d.brief } : {}) };
+    const [saved] = await db.insert(schema.siteDrafts).values({ name: d.name, kind: "ai", source, files, createdBy: user.id }).returning({ id: schema.siteDrafts.id });
+    await db.insert(schema.activityLogs).values({ userId: user.id, action: "DRAFT_CREATE", entity: "draft", entityId: saved.id, summary: `Copied ${cloned.pages} pages of ${ref.name} into a draft${d.brief ? " and rewrote them with the client's content" : ""}` });
+    return json({ id: saved.id, pages: cloned.pages, assets: cloned.assets, report }, 201);
   } catch (e) { return fail((e as Error).message, 502); }
 }, { superOnly: true });

@@ -91,7 +91,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const [logo, setLogo] = useState<Asset | null>(null); const [imgs, setImgs] = useState<Asset[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({}); const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }));
   const [qs, setQs] = useState<Question[] | null>(null); const [qa, setQa] = useState<Record<string, string>>({}); const [qBusy, setQBusy] = useState(false); const [qErr, setQErr] = useState("");
-  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0);
+  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"build" | "clone">("build"); const [recolor, setRecolor] = useState(false);
   const [restored, setRestored] = useState(false);
   const loadedFrom = useRef<string | null>(null);
   useEffect(() => { api(`/api/v1/admin/inspiration/${slug}`).then(setRef).catch((e) => toast(e.message, true)); }, [slug]); // eslint-disable-line
@@ -100,6 +100,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
     if (loadedFrom.current === slug) return; loadedFrom.current = slug;
     const saved = loadSaved(slug);
     // Answers saved before the newest fields existed still load (the missing ones start empty).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (saved) { setF({ ...DEFAULT_F, ...saved.f }); setQs(saved.qs); setQa(saved.qa); setStep(saved.step); setFurthest(saved.furthest); setRestored(true); }
   }, [slug]);
   // Autosave text answers (debounced) whenever they change, skipping the very first render so restoring doesn't re-save itself.
@@ -128,7 +129,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const create = async () => { if (step !== STEPS.length - 1 || !ok || busy) return; setErr(""); setBusy(true);
     try {
       const qaNotes = (qs ?? []).map((q) => qa[q.key]?.trim()).map((a, i) => a && `${(qs as Question[])[i].question} ${a}`).filter(Boolean).join("\n");
-      const d = await api(`/api/v1/admin/inspiration/${slug}/build`, { method: "POST", body: {
+      const d = await api(`/api/v1/admin/inspiration/${slug}/${how === "clone" ? "clone" : "build"}`, { method: "POST", body: { name: f.name.trim(), recolor: how === "clone" && recolor,
         brief: { name: f.name, kind: f.purpose, about: f.about, audience: f.audience, services: f.services, tone: f.tone, mode: f.mode, goals: f.goals,
           color: f.color, pages: f.pages, features: f.features, notes: [qaNotes, f.extra].filter(Boolean).join("\n").slice(0, 1200), pains: (f.pains ?? "").slice(0, 1200), different: (f.different ?? "").slice(0, 600), limits: (f.limits ?? "").slice(0, 400), phone: f.phone, email: f.email, whatsapp: f.whatsapp, address: f.address,
           social: f.social, language: f.language, inspiration: `Reference: ${ref?.name}`, fidelity: f.fidelity || "close", imageStyle: f.imageStyle || "reference" },
@@ -145,7 +146,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
     <h1 style={{ fontSize: "clamp(1.8rem,4vw,2.8rem)", margin: "10px 0 6px" }}>New website inspired by {ref?.name ?? "…"}</h1>
     <p style={{ color: "var(--muted)", maxWidth: 680, marginBottom: 24 }}>The more detail you give, the more the result fits this business, instead of reading as a generic site. The AI uses the reference only for inspiration and builds an original site from your own content. Nothing is published until the last step, after this.</p>
     {restored && <div className="card" role="status" style={{ margin: "0 0 18px", maxWidth: 680, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-      <span>Picked up where you left off — your answers were saved on this device. <small className="mut">(Any logo or photos you'd picked need adding again.)</small></span>
+      <span>Picked up where you left off — your answers were saved on this device. <small className="mut">(Any logo or photos you&apos;d picked need adding again.)</small></span>
       <button type="button" className="btn sm" onClick={startOver}>Start over instead</button></div>}
     {busy && <div className="card" role="status" style={{ margin: "14px 0", maxWidth: 680 }}><b>The AI is designing your website. This takes 1 to 3 minutes. Please keep this page open.</b><div className="skel" aria-busy="true" style={{ marginTop: 10 }}><div /><div /></div></div>}
     <div className="redesign-wrap" style={{ display: "grid", gridTemplateColumns: "minmax(0,680px) minmax(240px,300px)", gap: 24, alignItems: "start" }}>
@@ -196,7 +197,10 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
             <textarea id="r-df" rows={2} value={f.different ?? ""} onChange={(e) => set("different", e.target.value)} maxLength={600} placeholder="Services in Tamil and English side by side" /></div>
           <div className="field"><label htmlFor="r-lm">What are you not, or what do you not do? <span className="mut">(optional)</span></label>
             <textarea id="r-lm" rows={2} value={f.limits ?? ""} onChange={(e) => set("limits", e.target.value)} maxLength={400} placeholder="No parking lot; street parking only" /></div>
-          <div className="field"><label htmlFor="r-e">Existing website content <span className="mut">(paste your current text, optional)</span></label><textarea id="r-e" rows={5} value={f.existing} onChange={(e) => set("existing", e.target.value)} /></div>
+          <div className="field"><label htmlFor="r-e">Existing website content <span className="mut">(paste your current text, or load your old website&apos;s HTML file; optional)</span></label><textarea id="r-e" rows={5} value={f.existing} onChange={(e) => set("existing", e.target.value)} />
+            <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6, flexWrap: "wrap" }}><label className="btn sm" style={{ cursor: "pointer" }}>Load an HTML or text file<input type="file" accept=".html,.htm,.txt,.md,text/html,text/plain" hidden onChange={async (e) => { const file = e.target.files?.[0]; e.target.value = ""; if (!file) return; try { const t = await textFromFile(file); if (!t) { toast("No readable text was found in that file", true); return; } set("existing", (f.existing ? f.existing.trim() + "\n\n" : "") + t.slice(0, 7000)); toast("Content loaded. Only its words are used, never its design or code."); } catch (x) { toast((x as Error).message, true); } }} /></label>
+              <small className="mut">Only the words are read (headings, paragraphs, buttons). Scripts, styles and pictures are ignored.</small></div></div>
+          {how === "clone" && last && <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={recolor} onChange={(e) => setRecolor(e.target.checked)} /> Use my brand colour instead of the reference&apos;s main colour</label>}
           <div className="field"><label htmlFor="r-l">Logo <span className="mut">(PNG, JPG or WebP, up to 2.4 MB)</span></label><input id="r-l" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => pick(e.target.files, true)} />{logo && <small>Selected: {logo.name}</small>}</div>
           <div className="field"><label htmlFor="r-i">Your own images <span className="mut">(up to 6)</span></label><input id="r-i" type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => pick(e.target.files, false)} />{imgs.length > 0 && <small>{imgs.length} selected: {imgs.map((i) => i.name).join(", ")}</small>}
             <small>Only use pictures you own or have the right to use.</small></div>
@@ -220,10 +224,17 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
           <small className="mut">Used exactly as given on the website — nothing is invented.</small>
         </>}
 
+        {last && <fieldset style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 14, margin: "18px 0 0" }}>
+          <legend style={{ fontSize: 14, fontWeight: 600, padding: "0 6px" }}>How should it start?</legend>
+          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "6px 0", cursor: "pointer" }}><input type="radio" name="how" checked={how === "build"} onChange={() => setHow("build")} style={{ marginTop: 4 }} />
+            <span><b>A new website inspired by {ref?.name ?? "this one"}</b><small className="mut" style={{ display: "block" }}>The AI designs your own site, following this one&apos;s look and structure. About 1 to 3 minutes.</small></span></label>
+          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "6px 0", cursor: ref?.preview ? "pointer" : "not-allowed", opacity: ref?.preview ? 1 : 0.5 }}><input type="radio" name="how" disabled={!ref?.preview} checked={how === "clone"} onChange={() => setHow("clone")} style={{ marginTop: 4 }} />
+            <span><b>Copy this whole website, then put my content in it</b><small className="mut" style={{ display: "block" }}>Every page and the exact layout are copied, then every text and picture is replaced with yours. It works on phones, tablets and computers. {ref?.preview ? "About 2 to 4 minutes." : "This reference has no public demo to copy."}</small></span></label>
+        </fieldset>}
         {err && <p className="err-text" role="alert">{err}</p>}
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 20, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
           <button type="button" className="btn" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}><ArrowLeft size={14} /> Back</button>
-          {last ? <button type="button" className="btn dark" disabled={!ok || busy} onClick={create}><Sparkles size={15} /> {busy ? "Building…" : "Create my website"}</button>
+          {last ? <button type="button" className="btn dark" disabled={!ok || busy} onClick={create}><Sparkles size={15} /> {busy ? (how === "clone" ? "Copying and rewriting…" : "Building…") : how === "clone" ? "Copy it and use my content" : "Create my website"}</button>
             : <button type="button" className="btn dark" disabled={!stepReady[step]} onClick={next}>Next <ArrowRight size={14} /></button>}
         </div>
       </div>
@@ -233,4 +244,19 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
         <div className="promo"><PromoArt /><h3>Need help?</h3><p>Click here if you get stuck on this form.</p></div></button>
     </aside>
     </div>{el}</div>);
+}
+
+/** The words of an HTML or text file (headings, paragraphs, buttons, list items), one per line. Scripts, styles and pictures are dropped; the file is never run. */
+async function textFromFile(file: File): Promise<string> {
+  if (file.size > 3_000_000) throw new Error("That file is too large (3 MB at most).");
+  const raw = await file.text();
+  if (!/\.html?$/i.test(file.name) && !/<html|<body|<p[ >]/i.test(raw)) return raw.replace(/\r/g, "").trim();
+  const doc = new DOMParser().parseFromString(raw, "text/html");
+  doc.querySelectorAll("script,style,noscript,template,svg,iframe,head").forEach((n) => n.remove());
+  const lines: string[] = [];
+  doc.body.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,a,button,summary,figcaption,blockquote,td,th,address").forEach((n) => {
+    if (n.querySelector("h1,h2,h3,h4,h5,h6,p,li,blockquote,td,th")) return;   // its inner parts are read on their own
+    const t = (n.textContent ?? "").replace(/\s+/g, " ").trim(); if (t.length > 1 && /\p{L}/u.test(t) && lines[lines.length - 1] !== t) lines.push(t);
+  });
+  return lines.join("\n");
 }

@@ -104,6 +104,7 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
   const isHeading = /^h[1-6]$/.test(sel.tag), isLinkish = sel.tag === "a" || sel.tag === "button" || !!sel.link;
   const label = sel.kind === "text" ? (isHeading ? "Heading" : isLinkish ? "Button or link" : "Text") : KIND[sel.kind];
   const nowrap = { whiteSpace: "nowrap" } as const;
+  const noun = sel.kind === "text" ? (isHeading ? "heading" : isLinkish ? "button" : "text") : sel.kind === "image" ? "picture" : sel.kind === "svg" ? "icon" : sel.kind === "video" ? "video" : sel.tag === "li" || sel.tag === "details" ? "item" : sel.tag === "a" || sel.tag === "button" ? "button" : "block";
   return (<div className="card">
     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
       <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, background: "#f26f2c", flex: "none" }} />
@@ -124,6 +125,9 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
 
     {sel.link && <>
       <Head icon={<Link2 size={14} />}>Link</Head>
+      <select aria-label="Link to one of this site's pages" value={pages.includes(href.split(/[?#]/)[0]) ? href.split(/[?#]/)[0] : ""} disabled={!!busy} style={{ width: "100%", marginBottom: 6 }}
+        onChange={(e) => { const v = e.target.value; if (!v) return; setHref(v); setLinkAttrs((a) => ({ ...a, target: "" })); void (async () => { if (await call({ op: "link", page, path: sel.link!.path, tags: sel.link!.tags, href: v }, "Saving link…", "Link changed")) { if ((sel.link!.target ?? "") === "_blank") await saveAttrs(sel.link!.path, sel.link!.tags, { target: "" }, "Link changed"); } })(); }}>
+        <option value="">Choose a page of this site…</option>{pages.map((p) => <option key={p} value={p}>{p === "index.html" ? "Home (index.html)" : p}</option>)}</select>
       <input type="text" list="in-pages" value={href} onChange={(e) => setHref(e.target.value)} placeholder="https://…  or  about.html  or  #contact" aria-label="Where this goes" autoComplete="off" spellCheck={false} style={{ width: "100%" }}
         onBlur={() => { if (href.trim() !== sel.link!.href) call({ op: "link", page, path: sel.link!.path, tags: sel.link!.tags, href: href.trim() }, "Saving link…", "Link changed"); }}
         onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
@@ -222,6 +226,18 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
       <Row label="Display"><select aria-label="Display" value={st?.display ?? ""} onChange={(e) => style({ display: e.target.value })} style={{ width: "100%" }}>{withCurrent(["block", "inline", "inline-block", "flex", "inline-flex", "grid", "none"], st?.display).map((v) => <option key={v} value={v}>{v}</option>)}</select></Row>
       <button type="button" className="btn sm" style={{ marginTop: 6 }} onClick={() => style({ color: "", background: "", fontSize: "", fontWeight: "", textAlign: "", borderRadius: "", fontFamily: "", lineHeight: "", letterSpacing: "", padding: "", margin: "", borderWidth: "", borderStyle: "", borderColor: "", boxShadow: "", opacity: "", textTransform: "", fontStyle: "", textDecoration: "", display: "" })}>Reset how this looks</button>
     </>}
+
+    <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: "18px 0 4px" }} />
+    <Head icon={<Trash2 size={14} />}>Copy or remove</Head>
+    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+      <button type="button" className="btn sm" disabled={!!busy} title="Put a copy right after it (a button next to a button, another card, another question)"
+        onClick={async () => { if (await call({ op: "duplicate", page, path: sel.path, tags: sel.tags }, "Copying…", `${noun[0].toUpperCase() + noun.slice(1)} copied`)) onClear(); }}><Copy size={13} /> Duplicate this {noun}</button>
+      <button type="button" className="btn danger sm" disabled={!!busy}
+        onClick={async () => { if (!confirm(`Remove this ${noun} from the page?${sel.kind === "image" ? " The picture file stays on the site, in case another page uses it." : ""} You can bring it back from History.`)) return; if (await call({ op: "remove", page, path: sel.path, tags: sel.tags }, "Removing…", `${noun[0].toUpperCase() + noun.slice(1)} removed`)) onClear(); }}><Trash2 size={13} /> Remove this {noun}</button>
+      {sel.link && (sel.link.path.join(".") !== sel.path.join(".")) && <button type="button" className="btn danger sm" disabled={!!busy} title="The link or button around this"
+        onClick={async () => { if (!confirm("Remove the whole link or button that contains this? You can bring it back from History.")) return; if (await call({ op: "remove", page, path: sel.link!.path, tags: sel.link!.tags }, "Removing…", "Link removed")) onClear(); }}><Trash2 size={13} /> Remove the whole link or button</button>}
+    </div>
+    <small className="mut" style={{ display: "block", marginTop: 6 }}>To remove a card, FAQ entry or menu item, click it, press “Select parent” until the whole thing is outlined, then remove it.</small>
 
     {sel.sec && <>
       <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: "18px 0 4px" }} />

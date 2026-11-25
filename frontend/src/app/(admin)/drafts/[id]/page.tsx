@@ -14,6 +14,7 @@ import { DraftHistory } from "@/components/DraftHistory";
 import { DraftImages } from "@/components/DraftImages";
 import { DraftStyles } from "@/components/DraftStyles";
 import { DraftBrandStyles } from "@/components/DraftBrandStyles";
+import { DraftPages } from "@/components/DraftPages";
 
 /** One click: the AI audits the page against the anti-AI-look rules (labels over headings, icon-circle grids, stat strips, invented logos, filler words, brackets) and fixes them. */
 const LESS_AI = "Review the whole website as a strict human editor and remove everything that makes it look or read as AI-made: labels or pills above headings, identical icon-in-circle feature grids, strips of big numbers or words over small labels, invented logos, emoji or typed glyphs used as icons, gradient text, nested cards, fade-in on every section, filler words (welcome to, journey, elevate, seamless, vibrant, passionate), invented facts, quotes or statistics, square brackets or placeholder text, and links to #. Keep the real content and the layout; vary the rhythm between sections; make every heading name a real thing and every button a verb plus what the visitor gets.";
@@ -34,7 +35,7 @@ export default function DraftPage() {
   const [addAfter, setAddAfter] = useState<number | null>(null);
   const clickEdit = click.onEdit;
   const [sel, setSel] = useState<Selection | null>(null);
-  const [tab, setTab] = useState<"edit" | "page" | "history">("edit");
+  const [tab, setTab] = useState<"edit" | "pages" | "page" | "history">("edit");
   const [stylesRun, setStylesRun] = useState<{ index: number; nonce: number } | null>(null);
   const prev = useRef<PreviewHandle>(null);
   // What the preview reports: a click selects (the right-hand panel then shows only what fits it), a double-click edit saves text, the + bar opens the add picker.
@@ -46,6 +47,10 @@ export default function DraftPage() {
   }, [clickEdit]);
   const clearSel = useCallback(() => { setSel(null); prev.current?.post({ elClear: true }); }, []);
   const goPage = (p: string) => { setSel(null); setPage(p); };
+  // A page that no longer exists (deleted, renamed, or removed by Undo) must not stay open in the preview.
+  const missing = !!d && !d.files.some((f) => f.path === page);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (missing && d) { const next = d.files.find((f) => f.path === "index.html") ?? d.files.find((f) => /\.html?$/i.test(f.path)); if (next) { setSel(null); setPage(next.path); } } }, [missing, d]);
   // A change that moves or removes parts of the page makes the old selection point at the wrong thing, so the panel lets go of it.
   const onApplied = useCallback((files: DFile[], textFields: DraftFields) => onClickSaved(files, textFields), [onClickSaved]);
 
@@ -89,12 +94,13 @@ export default function DraftPage() {
         : <>
           {stylesRun && <DraftStyles key={stylesRun.nonce} draftId={id} files={d.files} page={page} secs={secs} onApplied={(f, t) => { onApplied(f, t); clearSel(); }} autoRun={stylesRun.index} />}
           <div role="tablist" aria-label="Editor panel" style={{ display: "flex", gap: 6 }}>
-            {([["edit", "Edit"], ["page", "Page"], ["history", "History"]] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={"btn sm" + (tab === k ? " dark" : "")} onClick={() => setTab(k)}>{l}{k === "edit" && sel ? " •" : ""}</button>)}
+            {([["edit", "Edit"], ["pages", "Pages"], ["page", "Page"], ["history", "History"]] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={"btn sm" + (tab === k ? " dark" : "")} onClick={() => setTab(k)}>{l}{k === "edit" && sel ? " •" : ""}</button>)}
           </div>
           {tab === "edit" && <DraftInspector key={sel ? `${page}:${sel.kind}:${sel.path.join(".")}` : "none"} draftId={id} files={d.files} page={page} pages={d.files.filter((f) => /\.html?$/i.test(f.path)).map((f) => f.path)} sel={sel} secs={secs}
             reference={(d.source as { reference?: { name: string; creator?: string | null; url: string } }).reference ?? null} onApplied={(f, t) => { onApplied(f, t); }}
             onNear={(mode) => prev.current?.post({ elSelect: mode })} actions={{ saveText: click.saveText, chooseImage: click.chooseImage, editVector: click.editVector }}
             onStyles={(index) => setStylesRun({ index, nonce: Date.now() })} onAdd={(index) => setAddAfter(index)} onClear={clearSel} />}
+          {tab === "pages" && <DraftPages draftId={id} page={page} files={d.files} published={!!d.websiteId} onApplied={(f, t) => { onApplied(f, t); clearSel(); }} onOpen={(p) => { goPage(p); }} onRenamed={(from, to) => { if (page === from) goPage(to); }} />}
           {tab === "page" && <>
             <div className="card"><h2 style={{ marginTop: 0 }}>Ask the AI to change the whole page</h2>
               <p className="mut" style={{ marginTop: -6, fontSize: 13 }}>For a change to one part, click that part instead: it is quicker and uses fewer AI credits.</p>
