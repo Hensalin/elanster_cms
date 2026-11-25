@@ -49,9 +49,12 @@ var selEl=null,hov=null,ed=null,before="",beforeHTML="",cur=-1;
 var bx=document.createElement("div");bx.id="el-sel-box";bx.style.cssText="position:absolute;z-index:2147483645;pointer-events:none;border:2px solid #f26f2c;background:rgba(242,111,44,.10);border-radius:4px;display:none;box-sizing:border-box";document.body.appendChild(bx);
 function box(el){if(!el||!el.isConnected){bx.style.display="none";return}var r=el.getBoundingClientRect();bx.style.display="block";bx.style.left=(r.left+scrollX)+"px";bx.style.top=(r.top+scrollY)+"px";bx.style.width=r.width+"px";bx.style.height=r.height+"px"}
 addEventListener("resize",function(){box(selEl)});addEventListener("load",function(){box(selEl)});if(window.ResizeObserver)new ResizeObserver(function(){box(selEl)}).observe(document.body);
-function info(el,kind,extra){var cs=getComputedStyle(el),pt=pathOf(el),sec=el.closest("[data-el-sec]"),a=el.closest("a[href]"),al=cs.textAlign;
-var o={type:"select",kind:kind,tag:el.tagName.toLowerCase(),path:pt.path,tags:pt.tags,style:{color:hex(cs.color),background:hex(cs.backgroundColor),fontSize:cs.fontSize,fontWeight:cs.fontWeight,textAlign:al==="start"?"left":al==="end"?"right":al,borderRadius:cs.borderTopLeftRadius},sec:sec?{index:+sec.getAttribute("data-el-sec"),kind:sec.getAttribute("data-el-kind")||""}:null,link:null};
-if(a&&document.body.contains(a)){var ap=pathOf(a);o.link={href:a.getAttribute("href")||"",path:ap.path,tags:ap.tags}}
+function attrs(el){return{alt:el.getAttribute("alt")||"",target:el.getAttribute("target")||"",rel:el.getAttribute("rel")||"",ariaLabel:el.getAttribute("aria-label")||"",title:el.getAttribute("title")||""}}
+function styleOf(cs){var al=cs.textAlign,w=String(cs.fontWeight),dec=String(cs.textDecorationLine||"none");
+return{color:hex(cs.color),background:hex(cs.backgroundColor),fontSize:cs.fontSize,fontWeight:w==="bold"?"700":w==="normal"?"400":(/^[0-9]+$/.test(w)?w:"400"),textAlign:al==="start"?"left":al==="end"?"right":al,borderRadius:cs.borderTopLeftRadius,fontFamily:cs.fontFamily,lineHeight:cs.lineHeight,letterSpacing:cs.letterSpacing,padding:cs.padding,margin:cs.margin,borderWidth:cs.borderTopWidth,borderStyle:cs.borderTopStyle,borderColor:hex(cs.borderTopColor),boxShadow:cs.boxShadow,opacity:cs.opacity,textTransform:cs.textTransform,fontStyle:cs.fontStyle,textDecoration:dec==="none"?"none":dec.split(" ")[0],display:cs.display}}
+function info(el,kind,extra){var cs=getComputedStyle(el),pt=pathOf(el),sec=el.closest("[data-el-sec]"),a=el.closest("a[href]");
+var o={type:"select",kind:kind,tag:el.tagName.toLowerCase(),path:pt.path,tags:pt.tags,style:styleOf(cs),attrs:attrs(el),sec:sec?{index:+sec.getAttribute("data-el-sec"),kind:sec.getAttribute("data-el-kind")||"",hidden:sec.hasAttribute("data-el-hidden")}:null,link:null};
+if(a&&document.body.contains(a)){var ap=pathOf(a);o.link=Object.assign({href:a.getAttribute("href")||"",path:ap.path,tags:ap.tags},attrs(a))}
 for(var k in extra)o[k]=extra[k];return o}
 function iconColor(el){var all=[el].concat([].slice.call(el.querySelectorAll("*")));for(var i=0;i<all.length;i++){var cs=getComputedStyle(all[i]),s=cs.stroke,f=cs.fill;if(s&&s!=="none"&&hex(s))return hex(s);if(all[i]!==el&&f&&f!=="none"&&hex(f))return hex(f)}return hex(getComputedStyle(el).color)}
 function choose(p){if(hov){hov.classList.remove("el-hover");hov=null}selEl=p.el;box(p.el);var x={};if(p.k==="text")x.text=txt(p.el);else if(p.k==="image"||p.k==="video")x.src=p.src;else if(p.k==="svg"){x.index=+p.el.getAttribute("data-el-svg");x.iconColor=iconColor(p.el)}post(info(p.el,p.k==="block"?"block":p.k,x))}
@@ -116,10 +119,14 @@ export function srcDoc(files: DFile[], page: string, opts: { editable?: boolean;
   return html.includes("</body>") ? html.replace("</body>", nav + "</body>") : html + nav;
 }
 
-export type SelStyle = { color: string; background: string; fontSize: string; fontWeight: string; textAlign: string; borderRadius: string };
+export type SelStyle = { color: string; background: string; fontSize: string; fontWeight: string; textAlign: string; borderRadius: string;
+  fontFamily?: string; lineHeight?: string; letterSpacing?: string; padding?: string; margin?: string; borderWidth?: string; borderStyle?: string; borderColor?: string;
+  boxShadow?: string; opacity?: string; textTransform?: string; fontStyle?: string; textDecoration?: string; display?: string };
+export type SelAttrs = { alt: string; target: string; rel: string; ariaLabel: string; title: string };
 /** What the editor script reports when something in the preview is clicked. */
-export type Selection = { type: "select"; kind: "text" | "image" | "svg" | "video" | "block"; tag: string; path: number[]; tags: string[]; style: SelStyle;
-  sec: { index: number; kind: string } | null; link: { href: string; path: number[]; tags: string[] } | null; text?: string; src?: string; index?: number; iconColor?: string };
+export type Selection = { type: "select"; kind: "text" | "image" | "svg" | "video" | "block"; tag: string; path: number[]; tags: string[]; style: SelStyle; attrs: SelAttrs;
+  sec: { index: number; kind: string; hidden?: boolean } | null;
+  link: { href: string; path: number[]; tags: string[] } & Partial<SelAttrs> | null; text?: string; src?: string; index?: number; iconColor?: string };
 export type EditMsg = { type: "text"; before: string; after: string; tag: string } | Selection | { type: "deselect" } | { type: "addAfter"; index: number };
 export type PreviewHandle = { post: (msg: Record<string, unknown>) => void };
 

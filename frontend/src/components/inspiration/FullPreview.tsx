@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ExternalLink, Monitor, Smartphone, Sparkles, Tablet, X } from "lucide-react";
 import { api } from "@/components/ui";
 import { srcName, type Ref } from "@/lib/gallery";
+import { CloneSite } from "./CloneSite";
 
 const W = { desktop: "100%", tablet: "820px", mobile: "390px" } as const;
 
@@ -22,17 +23,19 @@ export function FullPreview({ r, onClose }: { r: Ref; onClose: () => void }) {
       <div style={{ minWidth: 0 }}><b>{r.name}</b> <small className="mut">{r.creator ? `by ${r.creator} · ` : ""}{srcName(r)}{r.categoryLabels.length ? ` · ${r.categoryLabels.join(", ")}` : ""}</small></div>
       <span style={{ flex: 1 }} />
       {([["desktop", Monitor], ["tablet", Tablet], ["mobile", Smartphone]] as const).map(([d, I]) => <button key={d} className={"btn sm" + (dev === d ? " dark" : "")} aria-pressed={dev === d} onClick={() => setDev(d)} aria-label={d}><I size={14} /></button>)}
+      <CloneSite slug={r.slug} name={r.name} hasDemo={!!r.preview} />
       <Link className="btn sm dark" href={`/inspiration/${r.slug}/redesign`}><Sparkles size={14} /> Use as Design Reference</Link>
-      <a className="btn sm" href={r.url} target="_blank" rel="noopener noreferrer" title="Open the original listing in a new tab"><ExternalLink size={14} /></a>
+      {r.preview && <a className="btn sm" href={r.preview} target="_blank" rel="noopener noreferrer" title="Open the creator's live demo in a new tab"><ExternalLink size={14} /> Live demo</a>}
+      <a className="btn sm" href={r.url} target="_blank" rel="noopener noreferrer" title="Open the original listing in a new tab"><ExternalLink size={14} /> Listing</a>
     </div>
     <div style={{ flex: 1, display: "flex", justifyContent: "center", background: "var(--bg)", padding: dev === "desktop" ? 0 : 16, minHeight: 0 }}>
-      {r.thumb && r.source !== "framer" ? <div style={{ overflow: "auto", width: "100%", display: "grid", justifyItems: "center", alignContent: "start", gap: 14, padding: 20 }}>
-          <img src={r.thumb} alt={`${r.name} preview image from ${srcName(r)}`} referrerPolicy="no-referrer" style={{ width: "min(1200px, 100%)", height: "auto", borderRadius: 12, border: "1px solid var(--line)" }} />
-          <p className="mut" style={{ margin: 0, textAlign: "center" }}>This site does not allow being shown inside other websites.{" "}
-            {r.preview ? <a href={r.preview} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Open the live demo</a> : <a href={r.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Open the original listing</a>} in a new tab.</p></div>
-      : url === undefined ? <div className="skel" aria-busy="true" style={{ width: "100%", margin: 20 }}><div /><div /></div>
+      {url === undefined ? <div className="skel" aria-busy="true" style={{ width: "100%", margin: 20 }}><div /><div /></div>
         : url ? <iframe src={url} title={`${r.name} live preview`} referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
             style={{ width: W[dev], maxWidth: "100%", height: "100%", border: 0, background: "#fff", borderRadius: dev === "desktop" ? 0 : 12, transition: "width .3s" }} />
+        : r.thumb && r.source !== "framer" ? <div style={{ overflow: "auto", width: "100%", display: "grid", justifyItems: "center", alignContent: "start", gap: 14, padding: 20 }}>
+          <img src={r.thumb} alt={`${r.name} preview image from ${srcName(r)}`} referrerPolicy="no-referrer" style={{ width: "min(1200px, 100%)", height: "auto", borderRadius: 12, border: "1px solid var(--line)" }} />
+          <p className="mut" style={{ margin: 0, textAlign: "center" }}>This site will not show inside another website.{" "}
+            {r.preview ? <a href={r.preview} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Open the live demo</a> : <a href={r.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Open the original listing</a>} in a new tab.</p></div>
         : <div className="mk-empty" style={{ margin: "auto" }}>No public preview was found for this listing. <a href={r.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Open the original listing</a>.</div>}
     </div>
   </div>);

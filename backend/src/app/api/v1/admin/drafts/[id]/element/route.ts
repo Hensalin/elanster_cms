@@ -5,10 +5,11 @@ import type { DraftFile } from "@/db/schema";
 import { admin, fail, json } from "@/lib/http";
 import { draftFields } from "@/lib/draftfields";
 import { commitDraft } from "@/lib/drafthistory";
-import { recolorSvg, setElementAttr, setElementStyle } from "@/lib/elementstyle";
+import { recolorSvg, setElementAttr, setElementAttrs, setElementStyle } from "@/lib/elementstyle";
 import { repointImage } from "@/lib/draftassets";
 import { embedSrc, safeUrl } from "@/lib/elements";
-import { applyVariant, deleteSection, instructSection, listSections, moveSection } from "@/lib/sectionstyles";
+import { applyVariant, deleteSection, duplicateSection, instructSection, listSections, moveSection, toggleSection } from "@/lib/sectionstyles";
+import { setThemeVars } from "@/lib/theme";
 import { hasAiKey } from "@/lib/aisite";
 import { hit } from "@/lib/ratelimit";
 
@@ -18,12 +19,14 @@ const find = async (id: string) => (await db.select().from(schema.siteDrafts).wh
 
 const where = { page: z.string().min(1).max(200), path: z.array(z.number().int().min(0).max(5000)).min(1).max(40), tags: z.array(z.string().max(20)).min(1).max(40) };
 const body = z.union([
-  z.object({ op: z.literal("style"), ...where, props: z.record(z.string().max(20), z.string().max(40)) }),
+  z.object({ op: z.literal("style"), ...where, props: z.record(z.string().max(30), z.string().max(180)) }),
+  z.object({ op: z.literal("attrs"), ...where, attrs: z.record(z.string().max(30), z.string().max(200)) }),
   z.object({ op: z.literal("link"), ...where, href: z.string().trim().max(500) }),
   z.object({ op: z.literal("video"), ...where, url: z.string().trim().max(500) }),
   z.object({ op: z.literal("svgcolor"), page: z.string().min(1).max(200), index: z.number().int().min(0).max(5000), color: z.string().max(40) }),
   z.object({ op: z.literal("reuse"), from: z.string().min(1).max(600), to: z.string().min(1).max(300) }),
-  z.object({ op: z.literal("section"), page: z.string().min(1).max(200), index: z.number().int().min(0).max(300), action: z.enum(["up", "down", "delete"]) }),
+  z.object({ op: z.literal("theme"), vars: z.record(z.string().max(60), z.string().max(180)) }),
+  z.object({ op: z.literal("section"), page: z.string().min(1).max(200), index: z.number().int().min(0).max(300), action: z.enum(["up", "down", "first", "last", "delete", "duplicate", "hide", "show"]) }),
   z.object({ op: z.literal("instruct"), page: z.string().min(1).max(200), index: z.number().int().min(0).max(300), instruction: z.string().trim().min(3).max(500) }),
 ]);
 
@@ -38,6 +41,8 @@ export const PUT = admin<Ctx>(async (req, c, user) => {
 
   switch (d.op) {
     case "style": { const r = setElementStyle(files, d.page, d.path, d.tags, d.props); return r.ok ? done(r.files, "Changed style", true) : fail(r.error, 422); }
+    case "attrs": { const r = setElementAttrs(files, d.page, d.path, d.tags, d.attrs); return r.ok ? done(r.files, "Changed details", true) : fail(r.error, 422); }
+    case "theme": { const r = setThemeVars(files, d.vars); return r.ok ? done(r.files, "Changed brand styles", true) : fail(r.error, 422); }
     case "link": {
       const url = safeUrl(d.href); if (!d.href || (url === "#" && !d.href.startsWith("#"))) return fail("That is not a link address. Use https://…, a page like about.html, or #section.", 422);
       const r = setElementAttr(files, d.page, d.path, d.tags, "href", url); return r.ok ? done(r.files, "Changed a link") : fail(r.error, 422);
@@ -49,8 +54,12 @@ export const PUT = admin<Ctx>(async (req, c, user) => {
     case "svgcolor": { const r = recolorSvg(files, d.page, d.index, d.color); return r.ok ? done(r.files, "Recoloured an icon", true) : fail(r.error, 422); }
     case "reuse": { const r = repointImage(files, d.from, d.to); return r.ok ? done(r.files, "Chose a picture") : fail(r.error, 422); }
     case "section": {
-      const r = d.action === "delete" ? deleteSection(files, d.page, d.index) : moveSection(files, d.page, d.index, d.action);
-      return r.ok ? done(r.files, d.action === "delete" ? "Deleted a section" : `Moved a section ${d.action}`) : fail(r.error, 422);
+      const label = { up: "Moved a section up", down: "Moved a section down", first: "Moved a section to the top", last: "Moved a section to the bottom", delete: "Deleted a section", duplicate: "Duplicated a section", hide: "Hid a section", show: "Showed a section" }[d.action];
+      const r = d.action === "delete" ? deleteSection(files, d.page, d.index)
+        : d.action === "duplicate" ? duplicateSection(files, d.page, d.index)
+          : d.action === "hide" || d.action === "show" ? toggleSection(files, d.page, d.index, d.action === "hide")
+            : moveSection(files, d.page, d.index, d.action);
+      return r.ok ? done(r.files, label) : fail(r.error, 422);
     }
     case "instruct": {
       if (!hasAiKey()) return fail("The AI is not connected yet. Add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY to the backend settings.", 422);

@@ -13,12 +13,13 @@ import { useClickEdit } from "@/components/DraftClickEdit";
 import { DraftHistory } from "@/components/DraftHistory";
 import { DraftImages } from "@/components/DraftImages";
 import { DraftStyles } from "@/components/DraftStyles";
+import { DraftBrandStyles } from "@/components/DraftBrandStyles";
 
 /** One click: the AI audits the page against the anti-AI-look rules (labels over headings, icon-circle grids, stat strips, invented logos, filler words, brackets) and fixes them. */
 const LESS_AI = "Review the whole website as a strict human editor and remove everything that makes it look or read as AI-made: labels or pills above headings, identical icon-in-circle feature grids, strips of big numbers or words over small labels, invented logos, emoji or typed glyphs used as icons, gradient text, nested cards, fade-in on every section, filler words (welcome to, journey, elevate, seamless, vibrant, passionate), invented facts, quotes or statistics, square brackets or placeholder text, and links to #. Keep the real content and the layout; vary the rhythm between sections; make every heading name a real thing and every button a verb plus what the visitor gets.";
 
 type Q = { key: string; label: string; type: "text" | "textarea" | "color" | "list"; default: string; required: boolean; help: string };
-type Draft = { id: string; name: string; kind: "template" | "ai"; source: { template?: string; answers?: Record<string, string>; brief?: any }; files: DFile[]; websiteId: string | null; textFields?: DraftFields };
+type Draft = { id: string; name: string; kind: "template" | "ai"; source: { template?: string; answers?: Record<string, string>; brief?: Record<string, unknown>; clone?: { url?: string; pages?: number; assets?: number; at?: string } }; files: DFile[]; websiteId: string | null; textFields?: DraftFields };
 
 /** The workspace for one draft: look at it, change it, and only at the end connect GitHub and publish. */
 export default function DraftPage() {
@@ -51,7 +52,7 @@ export default function DraftPage() {
   const reload = async () => { const x: Draft = await api(`/api/v1/admin/drafts/${id}`); setD(x); return x; };
   useEffect(() => { (async () => { try {
     const x = await reload(); setName(x.name); setAns(x.source.answers ?? {});
-    if (x.kind === "template") { const all = await api("/api/v1/admin/templates"); setQs(all.find((t: any) => t.slug === x.source.template)?.questions ?? []); }
+    if (x.kind === "template") { const all = await api("/api/v1/admin/templates"); setQs(all.find((t: { slug?: string; questions?: Q[] }) => t.slug === x.source.template)?.questions ?? []); }
   } catch (e) { setErr((e as Error).message); } })(); }, [id]); // eslint-disable-line
 
   /** A template draft is built again after every change, so the preview follows what the person types. */
@@ -69,7 +70,7 @@ export default function DraftPage() {
 
   if (!d) return err ? <p className="err-text">{err}</p> : <div className="skel" aria-busy="true"><div /><div /><div /></div>;
   return (<>
-    <div className="head"><div><h1>{d.name}</h1><p>{d.kind === "ai" ? "Made with AI" : "From a template"} · change anything, nothing is published until the last step.</p></div><Link className="btn" href="/drafts"><ArrowLeft size={15} /> All drafts</Link></div>
+    <div className="head"><div><h1>{d.name}</h1><p>{d.source.clone ? "Cloned from reference" : d.kind === "ai" ? "Made with AI" : "From a template"} · change anything, nothing is published until the last step.</p></div><Link className="btn" href="/drafts"><ArrowLeft size={15} /> All drafts</Link></div>
     {busy && <div className="card" role="status" style={{ marginBottom: 14 }}><b>{busy}</b><div className="skel" aria-busy="true" style={{ marginTop: 10 }}><div /></div></div>}
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 350px", gap: 18, alignItems: "start" }}>
       <div>
@@ -102,6 +103,7 @@ export default function DraftPage() {
                 <button className="btn" disabled={!!busy || feedback.trim().length < 3} onClick={applyChange}><RefreshCw size={14} /> Apply change</button>
                 <button className="btn" disabled={!!busy} title="Checks the whole website against the anti-AI-look rules and fixes what it finds" onClick={() => setFeedback(LESS_AI)}>Make it look less AI-made</button></div></div>
             <DraftStyles draftId={id} files={d.files} page={page} secs={secs} onApplied={onClickSaved} />
+            <DraftBrandStyles draftId={id} files={d.files} onApplied={onClickSaved} />
             <AddSection draftId={id} activePath={page} files={d.files} sections={secs} onAdded={onClickSaved} />
             <DraftImages draftId={id} files={d.files} onDone={onClickSaved} />
             {d.textFields && <DraftTextEditor draftId={id} textFields={d.textFields} activePath={page} onSaved={(files, textFields) => setD((x) => (x ? { ...x, files, textFields } : x))} />}</>}

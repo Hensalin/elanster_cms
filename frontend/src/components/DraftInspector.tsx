@@ -2,9 +2,9 @@
 /* The picture previews here are the draft's own files shown from data: addresses, which next/image cannot optimise, so plain <img> is right. */
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Link2, MousePointerClick, Palette, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, Copy, Eye, EyeOff, Link2, MousePointerClick, Palette, Plus, Sparkles, Trash2, Type, Wand2 } from "lucide-react";
 import { api } from "@/components/ui";
-import { assetPathFor, dataUrl, type DFile, type Selection } from "@/components/DraftPreview";
+import { assetPathFor, dataUrl, type DFile, type SelAttrs, type Selection } from "@/components/DraftPreview";
 import type { DraftFields } from "@/components/DraftTextEditor";
 import type { PageSection } from "@/components/useSections";
 import { parseHex } from "@/components/colour";
@@ -15,6 +15,11 @@ const IMG = /\.(png|jpe?g|webp|gif|svg|avif)$/i;
 const SIZES = ["14px", "16px", "18px", "20px", "24px", "28px", "32px", "40px", "48px", "56px", "64px", "72px"];
 const WEIGHTS: [string, string][] = [["400", "Regular"], ["500", "Medium"], ["600", "Semibold"], ["700", "Bold"], ["800", "Extra bold"]];
 const RADII = ["0px", "8px", "16px", "24px", "999px"];
+const FONTS = ["System UI", "Georgia, serif", "Arial, sans-serif", "Times New Roman, serif", "Trebuchet MS, sans-serif", "Courier New, monospace"];
+const LINES = ["normal", "1.2", "1.4", "1.6", "1.8", "24px", "32px"];
+const SPACING = ["0px", "4px", "8px", "12px", "16px", "24px", "32px", "48px", "64px", "12px 20px", "24px 20px", "48px 24px", "80px 24px"];
+const SHADOWS = ["none", "0 2px 8px rgba(0,0,0,.10)", "0 6px 18px rgba(0,0,0,.14)", "0 12px 32px rgba(0,0,0,.18)", "0 2px 4px rgba(0,0,0,.08), 0 12px 24px rgba(0,0,0,.10)"];
+const EMPTY_ATTRS: SelAttrs = { alt: "", target: "", rel: "", ariaLabel: "", title: "" };
 const KIND: Record<string, string> = { text: "Text", image: "Picture", svg: "Icon or drawing", video: "Video or player", block: "Block" };
 const hex6 = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : /^#[0-9a-f]{3}$/i.test(c) ? "#" + c.slice(1).split("").map((x) => x + x).join("") : "#000000");
 
@@ -53,6 +58,8 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
   const [busy, setBusy] = useState(""); const [err, setErr] = useState(""); const [ok, setOk] = useState("");
   const [text, setText] = useState(sel?.text ?? ""); const [href, setHref] = useState(sel?.link?.href ?? ""); const [video, setVideo] = useState("");
   const [ask, setAsk] = useState(""); const [st, setSt] = useState(sel?.style); const [icon, setIcon] = useState<string | null>(null);
+  const [attrs, setAttrs] = useState<SelAttrs>(sel?.attrs ?? EMPTY_ATTRS);
+  const [linkAttrs, setLinkAttrs] = useState<Partial<SelAttrs>>(sel?.link ?? {});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
@@ -68,6 +75,14 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
     if (wait) timer.current = setTimeout(go, wait); else go();
   };
 
+  const saveAttrs = (path: number[], tags: string[], patch: Record<string, string>, done = "Details saved") =>
+    call({ op: "attrs", page, path, tags, attrs: patch }, "Saving details…", done);
+  const sectionAction = async (action: "up" | "down" | "first" | "last" | "duplicate" | "hide" | "show" | "delete", doing: string, done: string) => {
+    if (!sel?.sec) return false;
+    const ok = await call({ op: "section", page, index: sel.sec.index, action }, doing, done);
+    if (ok) onClear(); return ok;
+  };
+
   const curPath = useMemo(() => (sel?.kind === "image" && sel.src ? assetPathFor(files, sel.src) : null), [files, sel]);
   const library = useMemo(() => files.filter((f) => IMG.test(f.path) && f.path !== curPath), [files, curPath]);
   const secInfo = sel?.sec ? secs?.find((s) => s.index === sel.sec!.index) : undefined;
@@ -76,13 +91,15 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
     <h2 style={{ marginTop: 0, display: "flex", alignItems: "center", gap: 8 }}><MousePointerClick size={16} /> Edit</h2>
     <p style={{ margin: "0 0 10px" }}><b>Click anything on the page</b> to change it here.</p>
     <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.7 }} className="mut">
-      <li>Text: edit it, change its link, colour or size</li><li>Picture: replace it or choose from your pictures</li><li>Video or icon: change its address or colour</li>
-      <li>A section: ask the AI, try 4 styles, move it, delete it</li><li>Double-click text to type in the page itself</li></ul>
+      <li>Text: words, font, size, spacing, colour, case, link and SEO details</li><li>Picture: replace it, choose another, or write its alt text</li>
+      <li>Video or icon: change its address or colour</li><li>Blocks: padding, margins, borders, shadows and opacity</li>
+      <li>A section: ask the AI, try 4 styles, move, duplicate, hide or delete it</li><li>Double-click text to type in the page itself</li></ul>
     <button type="button" className="btn sm" style={{ marginTop: 12 }} onClick={() => onAdd(-1)}><Plus size={13} /> Add something to the page</button>
     {reference && <p className="mut" style={{ fontSize: 12.5, margin: "14px 0 0" }}>Reference: <a href={reference.url} target="_blank" rel="noopener noreferrer">{reference.name}</a>{reference.creator ? ` by ${reference.creator}` : ""}</p>}
   </div>);
 
   const showColor = sel.kind === "text" || sel.kind === "block";
+  const withCurrent = (list: string[], cur?: string) => cur && !list.includes(cur) ? [cur, ...list] : list;
   const sizes = st && !SIZES.includes(st.fontSize) && st.fontSize ? [...SIZES, st.fontSize].sort((a, b) => parseFloat(a) - parseFloat(b)) : SIZES;
   const isHeading = /^h[1-6]$/.test(sel.tag), isLinkish = sel.tag === "a" || sel.tag === "button" || !!sel.link;
   const label = sel.kind === "text" ? (isHeading ? "Heading" : isLinkish ? "Button or link" : "Text") : KIND[sel.kind];
@@ -112,6 +129,21 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
         onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
       <datalist id="in-pages">{pages.map((p) => <option key={p} value={p} />)}</datalist>
       <small className="mut">A page of this site, a web address, an email (mailto:) or a part of this page (#name).</small>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8, marginTop: 8 }}>
+        <label style={{ fontSize: 12, color: "var(--muted)" }}>Opens in
+          <select aria-label="Link opens in" value={linkAttrs.target ?? ""} onChange={(e) => setLinkAttrs((a) => ({ ...a, target: e.target.value }))}
+            onBlur={(e) => { if (e.target.value !== (sel.link!.target ?? "")) saveAttrs(sel.link!.path, sel.link!.tags, { target: e.target.value }); }}
+            style={{ width: "100%", marginTop: 3 }}><option value="">Same window</option><option value="_blank">New tab</option><option value="_self">Same window (_self)</option></select></label>
+        <label style={{ fontSize: 12, color: "var(--muted)" }}>Relationship (rel)
+          <input type="text" aria-label="Link relationship" value={linkAttrs.rel ?? ""} maxLength={80} placeholder="noopener noreferrer" onChange={(e) => setLinkAttrs((a) => ({ ...a, rel: e.target.value }))}
+            onBlur={(e) => { if (e.target.value.trim() !== (sel.link!.rel ?? "")) saveAttrs(sel.link!.path, sel.link!.tags, { rel: e.target.value.trim() }); }} style={{ width: "100%", marginTop: 3 }} /></label>
+        <label style={{ fontSize: 12, color: "var(--muted)" }}>Accessible name
+          <input type="text" aria-label="Link accessible name" value={linkAttrs.ariaLabel ?? ""} maxLength={180} placeholder="Where this link takes you" onChange={(e) => setLinkAttrs((a) => ({ ...a, ariaLabel: e.target.value }))}
+            onBlur={(e) => { if (e.target.value.trim() !== (sel.link!.ariaLabel ?? "")) saveAttrs(sel.link!.path, sel.link!.tags, { "aria-label": e.target.value.trim() }); }} style={{ width: "100%", marginTop: 3 }} /></label>
+        <label style={{ fontSize: 12, color: "var(--muted)" }}>Title (hover text)
+          <input type="text" aria-label="Link title" value={linkAttrs.title ?? ""} maxLength={180} placeholder="More about this page" onChange={(e) => setLinkAttrs((a) => ({ ...a, title: e.target.value }))}
+            onBlur={(e) => { if (e.target.value.trim() !== (sel.link!.title ?? "")) saveAttrs(sel.link!.path, sel.link!.tags, { title: e.target.value.trim() }); }} style={{ width: "100%", marginTop: 3 }} /></label>
+      </div>
     </>}
 
     {sel.kind === "image" && <>
@@ -125,6 +157,18 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
             <img src={dataUrl(f)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /></button>))}
         </div></>}
       {!curPath && <p className="mut" style={{ fontSize: 12.5 }}>This picture is drawn by the page&apos;s code, so it can only be changed by asking the AI.</p>}
+      <Head icon={<Type size={14} />}>Picture details</Head>
+      <div style={{ display: "grid", gap: 8 }}>
+        <label style={{ fontSize: 12, color: "var(--muted)" }}>Alternative text (for search and screen readers)
+          <input type="text" aria-label="Picture alternative text" value={attrs.alt} maxLength={180} placeholder="Describe what is in the picture" onChange={(e) => setAttrs((a) => ({ ...a, alt: e.target.value }))}
+            onBlur={(e) => { if (e.target.value.trim() !== (sel.attrs.alt ?? "")) saveAttrs(sel.path, sel.tags, { alt: e.target.value.trim() }, "Picture details saved"); }} style={{ width: "100%", marginTop: 3 }} /></label>
+        <label style={{ fontSize: 12, color: "var(--muted)" }}>Accessible name (optional)
+          <input type="text" aria-label="Picture accessible name" value={attrs.ariaLabel} maxLength={180} placeholder="Short name for this picture" onChange={(e) => setAttrs((a) => ({ ...a, ariaLabel: e.target.value }))}
+            onBlur={(e) => { if (e.target.value.trim() !== (sel.attrs.ariaLabel ?? "")) saveAttrs(sel.path, sel.tags, { "aria-label": e.target.value.trim() }, "Picture details saved"); }} style={{ width: "100%", marginTop: 3 }} /></label>
+        <label style={{ fontSize: 12, color: "var(--muted)" }}>Title / hover text (optional)
+          <input type="text" aria-label="Picture title" value={attrs.title} maxLength={180} placeholder="Extra context on hover" onChange={(e) => setAttrs((a) => ({ ...a, title: e.target.value }))}
+            onBlur={(e) => { if (e.target.value.trim() !== (sel.attrs.title ?? "")) saveAttrs(sel.path, sel.tags, { title: e.target.value.trim() }, "Picture details saved"); }} style={{ width: "100%", marginTop: 3 }} /></label>
+      </div>
     </>}
 
     {sel.kind === "svg" && <>
@@ -140,7 +184,7 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
     </>}
 
     {(showColor || sel.kind === "image") && <>
-      <Head icon={<Palette size={14} />}>Look</Head>
+      <Head icon={<Palette size={14} />}>Colour &amp; shape</Head>
       {showColor && <Row label="Colour"><ColorField label="Text colour" value={st?.color ?? ""} onChange={(c, typed) => style({ color: c }, typed ? 0 : 500)} /></Row>}
       {sel.kind === "block" && <Row label="Background"><span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <ColorField label="Background colour" value={st?.background ?? ""} onChange={(c, typed) => style({ background: c }, typed ? 0 : 500)} />
@@ -150,7 +194,33 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
         <Row label="Weight"><select aria-label="Text weight" value={WEIGHTS.some(([v]) => v === st?.fontWeight) ? st?.fontWeight : ""} onChange={(e) => style({ fontWeight: e.target.value })} style={{ width: "100%" }}>{!WEIGHTS.some(([v]) => v === st?.fontWeight) && <option value="">{st?.fontWeight}</option>}{WEIGHTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Row>
         <Row label="Align"><span style={{ display: "flex", gap: 6 }} role="group" aria-label="Text alignment">{["left", "center", "right"].map((a) => <button key={a} type="button" className={"btn sm" + (st?.textAlign === a ? " dark" : "")} aria-pressed={st?.textAlign === a} onClick={() => style({ textAlign: a })} style={nowrap}>{a[0].toUpperCase() + a.slice(1)}</button>)}</span></Row></>}
       {(sel.kind === "block" || sel.kind === "image") && <Row label="Corners"><select aria-label="Corner roundness" value={RADII.includes(st?.borderRadius ?? "") ? st?.borderRadius : ""} onChange={(e) => style({ borderRadius: e.target.value })} style={{ width: "100%" }}>{!RADII.includes(st?.borderRadius ?? "") && <option value="">{st?.borderRadius || "0px"}</option>}{RADII.map((r) => <option key={r} value={r}>{r === "0px" ? "Square" : r === "999px" ? "Fully round" : r}</option>)}</select></Row>}
-      <button type="button" className="btn sm" style={{ marginTop: 6 }} onClick={() => style({ color: "", background: "", fontSize: "", fontWeight: "", textAlign: "", borderRadius: "" })}>Reset how this looks</button>
+
+      {showColor && <>
+        <Head icon={<Type size={14} />}>Typography</Head>
+        <Row label="Font"><select aria-label="Font family" value={st?.fontFamily ?? ""} onChange={(e) => style({ fontFamily: e.target.value })} style={{ width: "100%" }}>{withCurrent(FONTS, st?.fontFamily).map((f) => <option key={f} value={f}>{f}</option>)}</select></Row>
+        <Row label="Line height"><select aria-label="Line height" value={st?.lineHeight ?? ""} onChange={(e) => style({ lineHeight: e.target.value })} style={{ width: "100%" }}>{withCurrent(LINES, st?.lineHeight).map((l) => <option key={l} value={l}>{l}</option>)}</select></Row>
+        <Row label="Spacing"><select aria-label="Letter spacing" value={st?.letterSpacing ?? ""} onChange={(e) => style({ letterSpacing: e.target.value })} style={{ width: "100%" }}>{withCurrent(["normal", "0", "0.02em", "0.05em", "0.1em", "-0.02em"], st?.letterSpacing).map((l) => <option key={l} value={l}>{l}</option>)}</select></Row>
+        <Row label="Case"><span style={{ display: "flex", gap: 6, flexWrap: "wrap" }} role="group" aria-label="Text case">{["none", "uppercase", "lowercase", "capitalize"].map((v) => <button key={v} type="button" className={"btn sm" + (st?.textTransform === v ? " dark" : "")} aria-pressed={st?.textTransform === v} onClick={() => style({ textTransform: v })}>{v === "none" ? "As typed" : v[0].toUpperCase() + v.slice(1)}</button>)}</span></Row>
+        <Row label="Style"><span style={{ display: "flex", gap: 6 }} role="group" aria-label="Font style">{["normal", "italic"].map((v) => <button key={v} type="button" className={"btn sm" + ((st?.fontStyle ?? "normal") === v ? " dark" : "")} aria-pressed={(st?.fontStyle ?? "normal") === v} onClick={() => style({ fontStyle: v })}>{v[0].toUpperCase() + v.slice(1)}</button>)}</span></Row>
+        <Row label="Underline"><span style={{ display: "flex", gap: 6 }} role="group" aria-label="Text decoration">{["none", "underline", "line-through"].map((v) => <button key={v} type="button" className={"btn sm" + (st?.textDecoration === v ? " dark" : "")} aria-pressed={st?.textDecoration === v} onClick={() => style({ textDecoration: v })}>{v === "none" ? "None" : v === "line-through" ? "Strike" : "Underline"}</button>)}</span></Row>
+      </>}
+
+      <Head icon={<Palette size={14} />}>Spacing</Head>
+      <Row label="Padding"><input type="text" list="in-space" aria-label="Inner spacing" value={st?.padding ?? ""} placeholder="e.g. 24px 20px" maxLength={120} onChange={(e) => setSt((s) => (s ? { ...s, padding: e.target.value } as typeof s : s))}
+        onBlur={(e) => { if (e.target.value.trim() && e.target.value.trim() !== (sel.style.padding ?? "")) style({ padding: e.target.value.trim() }); }} style={{ width: "100%" }} /></Row>
+      <Row label="Margin"><input type="text" list="in-space" aria-label="Outer spacing" value={st?.margin ?? ""} placeholder="e.g. 0 auto" maxLength={120} onChange={(e) => setSt((s) => (s ? { ...s, margin: e.target.value } as typeof s : s))}
+        onBlur={(e) => { if (e.target.value.trim() && e.target.value.trim() !== (sel.style.margin ?? "")) style({ margin: e.target.value.trim() }); }} style={{ width: "100%" }} /></Row>
+      <datalist id="in-space">{SPACING.map((s) => <option key={s} value={s} />)}</datalist>
+
+      <Head icon={<Sparkles size={14} />}>Borders &amp; effects</Head>
+      <Row label="Border"><span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+        <select aria-label="Border width" value={st?.borderWidth ?? "0px"} onChange={(e) => style({ borderWidth: e.target.value })} style={{ width: 84 }}>{withCurrent(["0px", "1px", "2px", "4px", "8px"], st?.borderWidth).map((w) => <option key={w} value={w}>{w}</option>)}</select>
+        <select aria-label="Border style" value={st?.borderStyle ?? "none"} onChange={(e) => style({ borderStyle: e.target.value })} style={{ width: 100 }}>{["none", "solid", "dashed", "dotted", "double"].map((b) => <option key={b} value={b}>{b}</option>)}</select>
+        <ColorField label="Border colour" value={st?.borderColor ?? ""} onChange={(c, typed) => style({ borderColor: c }, typed ? 0 : 500)} /></span></Row>
+      <Row label="Shadow"><select aria-label="Shadow" value={st?.boxShadow ?? "none"} onChange={(e) => style({ boxShadow: e.target.value })} style={{ width: "100%" }}>{withCurrent(SHADOWS, st?.boxShadow).map((s) => <option key={s} value={s}>{s === "none" ? "None" : s.length > 34 ? s.slice(0, 32) + "…" : s}</option>)}</select></Row>
+      <Row label="Fade"><input type="range" aria-label="Opacity" min="0.2" max="1" step="0.05" value={Number(st?.opacity ?? 1)} onChange={(e) => style({ opacity: e.target.value }, 150)} style={{ width: "100%" }} /></Row>
+      <Row label="Display"><select aria-label="Display" value={st?.display ?? ""} onChange={(e) => style({ display: e.target.value })} style={{ width: "100%" }}>{withCurrent(["block", "inline", "inline-block", "flex", "inline-flex", "grid", "none"], st?.display).map((v) => <option key={v} value={v}>{v}</option>)}</select></Row>
+      <button type="button" className="btn sm" style={{ marginTop: 6 }} onClick={() => style({ color: "", background: "", fontSize: "", fontWeight: "", textAlign: "", borderRadius: "", fontFamily: "", lineHeight: "", letterSpacing: "", padding: "", margin: "", borderWidth: "", borderStyle: "", borderColor: "", boxShadow: "", opacity: "", textTransform: "", fontStyle: "", textDecoration: "", display: "" })}>Reset how this looks</button>
     </>}
 
     {sel.sec && <>
@@ -162,10 +232,14 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
       <button type="button" className="btn dark sm" style={{ marginTop: 6 }} disabled={ask.trim().length < 3 || !!busy} onClick={async () => { if (await call({ op: "instruct", page, index: sel.sec!.index, instruction: ask.trim() }, "The AI is changing this section (up to a minute)…", "Section changed")) { setAsk(""); onClear(); } }}><Wand2 size={13} /> Change with AI</button>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
         <button type="button" className="btn sm" onClick={() => onStyles(sel.sec!.index)}>Show 4 styles</button>
-        <button type="button" className="btn sm" disabled={!!busy} onClick={async () => { if (await call({ op: "section", page, index: sel.sec!.index, action: "up" }, "Moving…", "Moved up")) onClear(); }}><ArrowUp size={13} /> Up</button>
-        <button type="button" className="btn sm" disabled={!!busy} onClick={async () => { if (await call({ op: "section", page, index: sel.sec!.index, action: "down" }, "Moving…", "Moved down")) onClear(); }}><ArrowDown size={13} /> Down</button>
+        <button type="button" className="btn sm" disabled={!!busy} onClick={() => void sectionAction("first", "Moving…", "Moved to the top")} title="Move this section to the top"><ChevronsUp size={13} /> First</button>
+        <button type="button" className="btn sm" disabled={!!busy} onClick={() => void sectionAction("up", "Moving…", "Moved up")}><ArrowUp size={13} /> Up</button>
+        <button type="button" className="btn sm" disabled={!!busy} onClick={() => void sectionAction("down", "Moving…", "Moved down")}><ArrowDown size={13} /> Down</button>
+        <button type="button" className="btn sm" disabled={!!busy} onClick={() => void sectionAction("last", "Moving…", "Moved to the bottom")} title="Move this section to the bottom"><ChevronsDown size={13} /> Last</button>
+        <button type="button" className="btn sm" disabled={!!busy} onClick={() => void sectionAction("duplicate", "Copying…", "Section duplicated")}><Copy size={13} /> Duplicate</button>
+        <button type="button" className="btn sm" disabled={!!busy} onClick={() => void sectionAction(sel.sec!.hidden ? "show" : "hide", "Saving…", sel.sec!.hidden ? "Section shown" : "Section hidden")}>{sel.sec!.hidden ? <Eye size={13} /> : <EyeOff size={13} />}{sel.sec!.hidden ? " Show" : " Hide"}</button>
         <button type="button" className="btn sm" onClick={() => onAdd(sel.sec!.index)}><Plus size={13} /> Add after</button>
-        <button type="button" className="btn danger sm" disabled={!!busy} onClick={async () => { if (!confirm("Delete this section from the page? You can bring it back from History.")) return; if (await call({ op: "section", page, index: sel.sec!.index, action: "delete" }, "Deleting…", "Section deleted")) onClear(); }}><Trash2 size={13} /> Delete</button>
+        <button type="button" className="btn danger sm" disabled={!!busy} onClick={async () => { if (!confirm("Delete this section from the page? You can bring it back from History.")) return; await sectionAction("delete", "Deleting…", "Section deleted"); }}><Trash2 size={13} /> Delete</button>
       </div>
     </>}
   </div>);

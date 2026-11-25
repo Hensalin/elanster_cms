@@ -6,6 +6,7 @@ import { api, useToast } from "@/components/ui";
 import { srcName, type Analysis, type Ref } from "@/lib/gallery";
 import { LivePreview } from "@/components/inspiration/LivePreview";
 import { FullPreview } from "@/components/inspiration/FullPreview";
+import { CloneSite } from "@/components/inspiration/CloneSite";
 import "../../templates/market.css";
 
 const LABELS: [keyof Analysis, string][] = [["overview", "Overview"], ["layout", "Layout observations"], ["hero", "Hero structure"], ["navigation", "Navigation"], ["typography", "Typography observations"], ["colour", "Colour observations"],
@@ -27,16 +28,18 @@ export default function Reference({ params }: { params: Promise<{ slug: string }
       <div>
         <button type="button" onClick={() => setFull(true)} style={{ all: "unset", display: "block", width: "100%", cursor: "zoom-in" }} aria-label="Open full screen preview"><LivePreview r={r} big /></button>
         <button className="btn" style={{ marginTop: 10 }} onClick={() => setFull(true)}><Maximize2 size={15} /> Full screen preview</button>
-        <p style={{ color: "var(--muted)", fontSize: 13, marginTop: 8 }}>This is the creator's own public preview, shown live from their site (nothing is copied or saved here). If it stays blank, the creator's site does not allow framing: use Open Original.</p>
+        <p style={{ color: "var(--muted)", fontSize: 13, marginTop: 8 }}>This is the creator&rsquo;s own public preview, shown live from their site. {r.preview ? <>Use <a href={r.preview} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Open live demo</a> to see the original in a new tab.</> : "If it stays blank, the creator&rsquo;s site does not allow framing: use the original listing link."}</p>
         <h2 style={{ margin: "30px 0 10px", fontSize: "1.5rem" }}>Design observations</h2>
         {a ? <>{LABELS.map(([k, l]) => <div key={k} style={{ padding: "12px 0", borderTop: "1px solid var(--line)" }}><b>{l}</b><p style={{ margin: "4px 0 0", color: "var(--muted)" }}>{a[k]}</p></div>)}
           <p style={{ fontSize: 13, color: "var(--muted)" }}>{a.basis || "Written by AI from the reference's public page (text and CSS), not from a screenshot. It may be incomplete."}</p></>
-          : <div className="card"><p style={{ marginTop: 0 }}>No observations yet. The AI can read the reference's public page and describe its layout, typography, colour, spacing and animation. It never copies anything.</p>
+          : <div className="card"><p style={{ marginTop: 0 }}>No observations yet. The AI can read the reference&rsquo;s public page and describe its layout, typography, colour, spacing and animation. It never copies anything.</p>
             <button className="btn dark" disabled={busy || !r.aiReady} onClick={analyse}><Sparkles size={15} /> {busy ? "Reading the page…" : "Analyse design with AI"}</button>
             {!r.aiReady && <p className="err-text">The AI is not connected yet. Add ANTHROPIC_API_KEY to the backend settings.</p>}</div>}
       </div>
       <aside className="mk-buy">
-        <Link className="btn dark" href={`/inspiration/${r.slug}/redesign`}><Sparkles size={15} /> Use as Design Reference</Link>
+        <CloneSite slug={r.slug} name={r.name} hasDemo={!!r.preview} />
+        <Link className="btn" href={`/inspiration/${r.slug}/redesign`}><Sparkles size={15} /> Use as Design Reference</Link>
+        {r.preview && <a className="btn" href={r.preview} target="_blank" rel="noopener noreferrer">Open live demo ↗</a>}
         <button className="btn" onClick={() => setFull(true)}><Maximize2 size={15} /> Full screen preview</button>
         <dl className="mk-dl"><dt>Creator</dt><dd>{r.creator ?? "Not captured"}</dd><dt>Category</dt><dd>{r.categoryLabels.join(", ") || "Not categorised"}</dd><dt>Status</dt><dd>{r.status}</dd></dl>
         <small className="mut">Template, name and design belong to their creator. This library uses it as inspiration for new, original work.</small>

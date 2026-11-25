@@ -4,6 +4,7 @@ import type { AnyNode, Element } from "domhandler";
 import type { DraftFile } from "@/db/schema";
 import { DESIGN_RULES } from "./masterprompt";
 import { askAI } from "./ai";
+import { mergeAttrs, mergeStyleAttr } from "./elementstyle";
 
 /* 4 styles per section. For one section of a draft page the AI writes three alternative designs (B, C, D; A is the current one),
    the person compares all four side by side and picks one. Nothing is added to the website for the switching itself: a chosen
@@ -251,16 +252,73 @@ type Res = { ok: true; files: DraftFile[] } | { ok: false; error: string };
 const pageOf = (files: DraftFile[], page: string) => files.find((f) => f.path === page && !f.b64);
 const swapPage = (files: DraftFile[], page: string, content: string) => files.map((f) => (f.path === page && !f.b64 ? { ...f, content } : f));
 
-/** Moves a section one place up or down, swapping it with its neighbour (only when the two sit directly next to each other). */
-export function moveSection(files: DraftFile[], page: string, index: number, dir: "up" | "down"): Res {
+/** Swaps a section with the one next to it. Only neighbouring sections can be swapped, and the footer stays last. */
+function swapOnce(html: string, index: number, dir: "up" | "down"): string | { error: string } {
+  const secs = listSections(html); const a = secs[dir === "up" ? index - 1 : index], b = secs[dir === "up" ? index : index + 1];
+  if (!a || !b) return { error: dir === "up" ? "It is already first." : "It is already last." };
+  const between = html.slice(a.end, b.start);
+  if (between.trim() !== "") return { error: "These two parts are not next to each other in the page, so they cannot be swapped." };
+  if (a.kind === "footer" || b.kind === "footer") return { error: "The footer stays at the bottom." };
+  const A = html.slice(a.start, a.end), B = html.slice(b.start, b.end);
+  return html.slice(0, a.start) + B + between + A + html.slice(b.end);
+}
+
+/** Moves a section up, down, to the top or to the bottom. "first"/"last" repeat the same safe neighbour swap. */
+export function moveSection(files: DraftFile[], page: string, index: number, dir: "up" | "down" | "first" | "last"): Res {
   const f = pageOf(files, page); if (!f) return { ok: false, error: "That page was not found." };
-  const secs = listSections(f.content); const a = secs[dir === "up" ? index - 1 : index], b = secs[dir === "up" ? index : index + 1];
-  if (!a || !b) return { ok: false, error: dir === "up" ? "It is already first." : "It is already last." };
-  const between = f.content.slice(a.end, b.start);
-  if (between.trim() !== "") return { ok: false, error: "These two parts are not next to each other in the page, so they cannot be swapped." };
-  if (a.kind === "footer" || b.kind === "footer") return { ok: false, error: "The footer stays at the bottom." };
-  const A = f.content.slice(a.start, a.end), B = f.content.slice(b.start, b.end);
-  return { ok: true, files: swapPage(files, page, f.content.slice(0, a.start) + B + between + A + f.content.slice(b.end)) };
+  if (dir === "up" || dir === "down") {
+    const r = swapOnce(f.content, index, dir);
+    return typeof r === "string" ? { ok: true, files: swapPage(files, page, r) } : { ok: false, error: r.error };
+  }
+  const secs = listSections(f.content); if (!secs[index]) return { ok: false, error: "That part of the page was not found. Click it again." };
+  const last = dir === "last" ? (secs[secs.length - 1]?.kind === "footer" ? secs.length - 2 : secs.length - 1) : 0;
+  if (index === last) return { ok: false, error: dir === "first" ? "It is already first." : "It is already last." };
+  let html = f.content, at = index;
+  while (at !== last) {
+    const step = at > last ? "up" : "down";
+    const r = swapOnce(html, at, step); if (typeof r !== "string") return { ok: false, error: r.error };
+    html = r; at += step === "up" ? -1 : 1;
+  }
+  return { ok: true, files: swapPage(files, page, html) };
+}
+
+/** Puts a second copy of a section straight after itself. Element ids in the copy get a suffix so the page keeps valid ids. */
+export function duplicateSection(files: DraftFile[], page: string, index: number): Res {
+  const f = pageOf(files, page); if (!f) return { ok: false, error: "That page was not found." };
+  const s = listSections(f.content)[index]; if (!s) return { ok: false, error: "That part of the page was not found. Click it again." };
+  const used = new Set([...f.content.matchAll(/\sid\s*=\s*(["'])([^"']+)\1/gi)].map((m) => m[2]));
+  let raw = f.content.slice(s.start, s.end); let n = 0;
+  for (const m of [...raw.matchAll(/\sid\s*=\s*(["'])([^"']+)\1/gi)]) {
+    const id = m[2]; let next = `${id}-copy${++n}`; while (used.has(next)) next = `${id}-copy${++n}`;
+    used.add(next);
+    raw = raw.replace(new RegExp(`(\\sid\\s*=\\s*)(["'])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\2`, "gi"), (_x, p: string, q: string) => `${p}${q}${next}${q}`);
+  }
+  const before = f.content.slice(0, s.end).replace(/[ \t]*$/, ""), after = f.content.slice(s.end).replace(/^[ \t]*\r?\n/, "");
+  return { ok: true, files: swapPage(files, page, `${before}\n${raw}${after}`) };
+}
+
+const ROOT_TAG = /^<[a-zA-Z][\w-]*(?:\s[^>]*?)?\/?>/;
+const attrOf = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}\\s*=\\s*(["'])([^"']*)\\1`, "i"))?.[2] ?? "";
+
+/** Hides or shows a section in place: the markup is kept, with a marked inline display rule and the old display value saved. */
+export function toggleSection(files: DraftFile[], page: string, index: number, hide: boolean): Res {
+  const f = pageOf(files, page); if (!f) return { ok: false, error: "That page was not found." };
+  const s = listSections(f.content)[index]; if (!s) return { ok: false, error: "That part of the page was not found. Click it again." };
+  const raw = f.content.slice(s.start, s.end); const open = ROOT_TAG.exec(raw)?.[0];
+  if (!open) return { ok: false, error: "That part of the page could not be changed." };
+  let tag = open;
+  if (hide) {
+    if (attrOf(tag, "data-el-hidden")) return { ok: false, error: "It is already hidden." };
+    const display = (() => { const m = /\sstyle\s*=\s*(["'])([^"']*)\1/i.exec(tag)?.[2] ?? ""; return /(?:^|;)display\s*:\s*([^;]+)/i.exec(m)?.[1]?.trim() ?? ""; })();
+    tag = mergeAttrs(tag, { "data-el-hidden": "1", ...(display ? { "data-el-display": display } : {}) });
+    tag = mergeStyleAttr(tag, { display: "none" });
+  } else {
+    if (!attrOf(tag, "data-el-hidden")) return { ok: false, error: "It is not hidden." };
+    const display = attrOf(tag, "data-el-display");
+    tag = mergeAttrs(tag, { "data-el-hidden": "", "data-el-display": "" });
+    tag = mergeStyleAttr(tag, { display: display || null });
+  }
+  return { ok: true, files: swapPage(files, page, f.content.slice(0, s.start) + tag + raw.slice(open.length) + f.content.slice(s.end)) };
 }
 
 /** Removes a section from the page (History can bring it back). */

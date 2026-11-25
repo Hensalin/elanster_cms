@@ -10,7 +10,10 @@ import { Placeholder } from "./Placeholder";
     (loaded straight from the listing site, never stored); if the image fails, the live frame is tried. */
 export function LivePreview({ r, big }: { r: Ref; big?: boolean }) {
   const box = useRef<HTMLDivElement>(null); const [near, setNear] = useState(false); const [url, setUrl] = useState<string | null | undefined>(undefined); const [ready, setReady] = useState(false); const [w, setW] = useState(300);
-  const [thumbOk, setThumbOk] = useState(true); const useThumb = !!r.thumb && thumbOk;
+  const [thumbOk, setThumbOk] = useState(true);
+  // A real public demo is shown live; the hotlinked listing picture is only a fallback when there is no demo
+  // or the demo refuses to be framed. Never hide an available demo behind a static thumbnail.
+  const useThumb = !!r.thumb && thumbOk && (!r.preview || (url !== undefined && !url));
   useEffect(() => {
     const el = box.current!; const io = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { rootMargin: "300px" }); const ro = new ResizeObserver(() => setW(el.clientWidth));
     io.observe(el); ro.observe(el); setW(el.clientWidth); return () => { io.disconnect(); ro.disconnect(); };

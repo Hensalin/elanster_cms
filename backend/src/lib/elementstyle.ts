@@ -31,8 +31,18 @@ export function locate(html: string, path: number[], tags: string[]): Loc | null
   return i < html.length ? { start: a, openEnd: i } : null;
 }
 
-const COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%/]+\)|transparent)$/i;
+const COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%/]+\)|transparent|currentColor|white|black)$/i;
 const SIZE = (max: number) => (v: string) => /^\d{1,3}(\.\d{1,2})?(px|rem|em|%)$/.test(v) && parseFloat(v) <= max;
+const LENGTH = (max: number) => (v: string) => /^-?\d{1,3}(\.\d{1,2})?(px|rem|em|%)$/.test(v) && Math.abs(parseFloat(v)) <= max;
+const SHORT = (max: number) => (v: string) => { const p = v.trim().split(/\s+/); return p.length >= 1 && p.length <= 4 && p.every((x) => x === "auto" || LENGTH(max)(x)); };
+const LINE = (v: string) => v === "normal" || (/^\d{1,2}(\.\d{1,2})?$/.test(v) && parseFloat(v) <= 4) || LENGTH(200)(v);
+const FONT = (v: string) => v.length <= 120 && /^[A-Za-z0-9\s,'"-]+$/.test(v) && /[A-Za-z]/.test(v) && !/url\(/i.test(v);
+const SPACE = (v: string) => /^-?(0|[1-9]\d{0,2})(\.\d{1,2})?(px|rem|em)$/.test(v) && Math.abs(parseFloat(v)) <= 50;
+const SHADOW = (v: string) => v === "none" || v.length <= 160 && (
+  /^(?:inset\s+)?(?:-?\d{1,3}px\s+){2,3}(?:-?\d{1,3}px\s+)?(?:rgba?\([\d\s.,%/]+\)|#[0-9a-f]{3,8}|transparent)$/i.test(v)
+  || /^(?:rgba?\([\d\s.,%/]+\)|#[0-9a-f]{3,8}|transparent)\s+(?:-?\d{1,3}px\s+){2,3}(?:-?\d{1,3}px\s+)?(?:inset)?$/i.test(v)
+);
+/** Only properties the editor can write: each value is checked here before it reaches an HTML attribute. */
 export const STYLE_PROPS: Record<string, { css: string; ok: (v: string) => boolean }> = {
   color: { css: "color", ok: (v) => COLOR.test(v) },
   background: { css: "background-color", ok: (v) => COLOR.test(v) },
@@ -40,6 +50,20 @@ export const STYLE_PROPS: Record<string, { css: string; ok: (v: string) => boole
   fontWeight: { css: "font-weight", ok: (v) => /^[1-9]00$/.test(v) },
   textAlign: { css: "text-align", ok: (v) => ["left", "center", "right", "justify"].includes(v) },
   borderRadius: { css: "border-radius", ok: SIZE(999) },
+  fontFamily: { css: "font-family", ok: FONT },
+  lineHeight: { css: "line-height", ok: LINE },
+  letterSpacing: { css: "letter-spacing", ok: (v) => v === "normal" || SPACE(v) },
+  padding: { css: "padding", ok: SHORT(300) },
+  margin: { css: "margin", ok: SHORT(300) },
+  borderWidth: { css: "border-width", ok: SHORT(50) },
+  borderStyle: { css: "border-style", ok: (v) => ["none", "solid", "dashed", "dotted", "double"].includes(v) },
+  borderColor: { css: "border-color", ok: (v) => COLOR.test(v) },
+  boxShadow: { css: "box-shadow", ok: SHADOW },
+  opacity: { css: "opacity", ok: (v) => /^(0|1|0?\.\d{1,2})$/.test(v) },
+  textTransform: { css: "text-transform", ok: (v) => ["none", "uppercase", "lowercase", "capitalize"].includes(v) },
+  fontStyle: { css: "font-style", ok: (v) => ["normal", "italic", "oblique"].includes(v) },
+  textDecoration: { css: "text-decoration-line", ok: (v) => ["none", "underline", "line-through"].includes(v) },
+  display: { css: "display", ok: (v) => ["block", "inline", "inline-block", "flex", "inline-flex", "grid", "none"].includes(v) },
 };
 
 const STYLE_ATTR = /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
@@ -74,14 +98,48 @@ export function setElementStyle(files: DraftFile[], page: string, path: number[]
   return withPage(files, page, (html) => { const l = locate(html, path, tags); if (!l) return null; return html.slice(0, l.start) + mergeStyleAttr(html.slice(l.start, l.openEnd + 1), decls) + html.slice(l.openEnd + 1); });
 }
 
-/** Changes one attribute (a video's src, a link's href) on one element. The caller has already checked the value. */
+/** Changes one address attribute (a video's src, a link's href) on one element. The caller has already checked the value. */
 export function setElementAttr(files: DraftFile[], page: string, path: number[], tags: string[], name: "src" | "href", value: string): Result {
   return withPage(files, page, (html) => {
     const l = locate(html, path, tags); if (!l) return null;
-    const tag = html.slice(l.start, l.openEnd + 1); const re = new RegExp(`(\\s${name}\\s*=\\s*)(?:"[^"]*"|'[^']*')`, "i");
-    const safe = value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-    const next = re.test(tag) ? tag.replace(re, `$1"${safe}"`) : tag.replace(/\s*(\/?)>$/, ` ${name}="${safe}"$1>`);
-    return html.slice(0, l.start) + next + html.slice(l.openEnd + 1);
+    const tag = html.slice(l.start, l.openEnd + 1);
+    return html.slice(0, l.start) + mergeAttrs(tag, { [name]: value }) + html.slice(l.openEnd + 1);
+  });
+}
+
+const escAttr = (v: string) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** Sets, replaces or clears named attributes on an opening tag. An empty value removes the attribute. */
+export function mergeAttrs(tag: string, attrs: Record<string, string>): string {
+  let out = tag;
+  for (const [name, raw] of Object.entries(attrs)) {
+    const re = new RegExp(`(\\s${name.replace(/[^a-z-]/gi, "")}\\s*=\\s*)(?:"[^"]*"|'[^']*')`, "i");
+    if (!raw) { out = out.replace(re, ""); continue; }
+    const value = `"${escAttr(raw)}"`;
+    out = re.test(out) ? out.replace(re, `$1${value}`) : out.replace(/\s*(\/?)>$/, ` ${name}=${value}$1>`);
+  }
+  return out;
+}
+
+/** Text-only attributes (image alt, link target/rel, accessible names) the editor may write. No event handlers or addresses. */
+const ATTRS: Record<string, { ok: (v: string) => boolean; label: string }> = {
+  alt: { ok: (v) => v.length <= 180 && !/[<>]/.test(v), label: "alternative text" },
+  title: { ok: (v) => v.length <= 180 && !/[<>]/.test(v), label: "title" },
+  "aria-label": { ok: (v) => v.length <= 180 && !/[<>]/.test(v), label: "accessible name" },
+  target: { ok: (v) => ["_self", "_blank", "_parent", "_top"].includes(v), label: "link target" },
+  rel: { ok: (v) => v.length <= 80 && /^[a-z\s]+$/i.test(v) && v.split(/\s+/).every((x) => ["noopener", "noreferrer", "nofollow", "sponsored", "ugc"].includes(x)), label: "link relationship" },
+};
+/** Sets checked text attributes on one element (used for image SEO and link accessibility). */
+export function setElementAttrs(files: DraftFile[], page: string, path: number[], tags: string[], attrs: Record<string, string>): Result {
+  const clean: Record<string, string> = {};
+  for (const [name, raw] of Object.entries(attrs)) {
+    const spec = ATTRS[name]; if (!spec) return { ok: false, error: `Cannot change “${name}”.` };
+    const v = String(raw).trim(); if (v && !spec.ok(v)) return { ok: false, error: `“${v.slice(0, 40)}” is not valid ${spec.label}.` };
+    clean[name] = v;
+  }
+  if (!Object.keys(clean).length) return { ok: false, error: "Nothing to change." };
+  return withPage(files, page, (html) => {
+    const l = locate(html, path, tags); if (!l) return null;
+    return html.slice(0, l.start) + mergeAttrs(html.slice(l.start, l.openEnd + 1), clean) + html.slice(l.openEnd + 1);
   });
 }
 
