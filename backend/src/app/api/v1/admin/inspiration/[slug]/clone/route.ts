@@ -6,6 +6,7 @@ import { cloneDemo } from "@/lib/refclone";
 import { briefSchema } from "@/lib/aibrief";
 import { hasAiKey } from "@/lib/aisite";
 import { rewriteClone } from "@/lib/clonerewrite";
+import { cleanClone } from "@/lib/cloneclean";
 import { buildBody } from "@/lib/refbuild";
 import { hit } from "@/lib/ratelimit";
 
@@ -25,9 +26,9 @@ export const POST = admin<Ctx>(async (req, c, user) => {
   try {
     const cloned = await cloneDemo(ref);
     if (!cloned.files.some((f) => /\.html?$/i.test(f.path))) return fail("No pages could be copied from this demo.", 502);
-    let files = cloned.files; let report = null; let pagesSource: unknown = {};
+    const cleaned = cleanClone(cloned.files); let files = cleaned.files; let report = null; let pagesSource: unknown = {};
     if (d.brief) { const r = await rewriteClone(files, d.brief, { existing: d.existing, logo: d.logo, images: d.images, color: d.recolor ? d.brief.color : undefined }); files = r.files; report = r.report; pagesSource = r.source; }
-    const source = { reference: { slug: ref.slug, name: ref.name, creator: ref.creator, url: ref.url, preview: ref.preview }, clone: { url: ref.preview, pages: cloned.pages, assets: cloned.assets, at: new Date().toISOString(), ...(report ? { rewrite: report } : {}) }, ...(d.brief ? { brief: d.brief } : {}), ...((pagesSource as { pages?: object }).pages ? { pages: (pagesSource as { pages: object }).pages } : {}) };
+    const source = { reference: { slug: ref.slug, name: ref.name, creator: ref.creator, url: ref.url, preview: ref.preview }, clone: { url: ref.preview, pages: cloned.pages, assets: cloned.assets, cleaned: cleaned.report, at: new Date().toISOString(), ...(report ? { rewrite: report } : {}) }, ...(d.brief ? { brief: d.brief } : {}), ...((pagesSource as { pages?: object }).pages ? { pages: (pagesSource as { pages: object }).pages } : {}) };
     const [saved] = await db.insert(schema.siteDrafts).values({ name: d.name, kind: "ai", source, files, createdBy: user.id }).returning({ id: schema.siteDrafts.id });
     await db.insert(schema.activityLogs).values({ userId: user.id, action: "DRAFT_CREATE", entity: "draft", entityId: saved.id, summary: `Copied ${cloned.pages} pages of ${ref.name} into a draft${d.brief ? " and rewrote them with the client's content" : ""}` });
     return json({ id: saved.id, pages: cloned.pages, assets: cloned.assets, report }, 201);
