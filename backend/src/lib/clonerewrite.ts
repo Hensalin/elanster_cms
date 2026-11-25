@@ -30,6 +30,10 @@ Rules:
 - Use only facts from the client's brief. The copied website's own names, places, people, prices, dates, numbers, addresses, phone numbers and claims must NOT survive: replace them with the client's facts, or with plain wording that needs no fact. Never invent statistics, quotes, names, times or addresses.
 - A menu word or button stays short (1-3 words for menu items, a verb plus what the visitor gets for buttons). The same page name is written the same way everywhere it appears.
 - Keep any key you cannot improve (a symbol, a year in a copyright line becomes the current year) as is. No HTML, no markdown, no quotation marks around the text.
+- Think like a church communications writer before you write: who they are and how they sound, what a first-time visitor worries about, which facts are true and specific, and which are missing (never invent a missing one; write the text without it).
+- Never repeat wording: no two items, cards, rows or headings share a sentence, an opening phrase or the same rhythm. Write each from its own heading or role.
+- Place content the way a church site needs it: the church name, town and one hard fact (a service time) with one main action first; service times and address the same everywhere they appear; contact and directions easy to find; giving only if the brief gives a method; people only if named.
+- Where a text mentions a number of people, years, events or anything countable that the brief does not give, write it without the number.
 ${COPY}
 ${PAIN_POINTS}
 ${ANTI_SLOP}
