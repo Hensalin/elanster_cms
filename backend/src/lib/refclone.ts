@@ -8,7 +8,7 @@ import type { DraftFile } from "@/db/schema";
    the editor can change any word, picture, style or section without touching the creator's site. Use only demos you have
    the right to reuse. */
 
-const UA = "ElansterCMS-Clone/1.0 (copies a public demo into an editable draft)";
+export const UA = "ElansterCMS-Clone/1.0 (copies a public demo into an editable draft)";
 const MAX_PAGES = 12;
 const MAX_CSS = 8;
 const MAX_SCRIPTS = 8;
@@ -23,7 +23,7 @@ const SKIP_EXT = /\.(css|js|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|pdf|x
 
 /* Demo hosts behind Cloudflare answer curl but challenge Node's fetch. Try the normal fetch first and retry
    only the challenge statuses through the equally SSRF-safe curl fetch. */
-const fetchPublic: typeof safeFetch = async (url, opts) => {
+export const fetchPublic: typeof safeFetch = async (url, opts) => {
   try {
     const r = await safeFetch(url, opts);
     if (r.ok || ![403, 429, 503].includes(r.status)) return r;

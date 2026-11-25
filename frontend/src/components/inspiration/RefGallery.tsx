@@ -11,10 +11,11 @@ type Group = { key: string; label: string; count: number };
 type Res = { items: Ref[]; total: number; all: number; groups: Group[] };
 
 function RefCard({ r, onFull }: { r: Ref; onFull: (r: Ref) => void }) {
+  // Clicking the card shows the live website inside the CMS (the full-screen view); nothing opens in another tab.
   return (<div className="mk-card">
-    <button type="button" onClick={() => onFull(r)} style={{ all: "unset", display: "block", width: "100%", cursor: "zoom-in" }} aria-label={`Preview ${r.name} full screen`}>
+    <div role="button" tabIndex={0} onClick={() => onFull(r)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onFull(r); } }} style={{ display: "block", width: "100%", cursor: "pointer", color: "inherit" }} aria-label={`Show ${r.name} live website`}>
       <div style={{ position: "relative" }}><LivePreview r={r} /><span className="mk-badges"><span className="mk-badge">{r.categoryLabels[0] ?? srcName(r)}</span></span></div>
-      <div className="mk-meta"><div><b>{r.name}</b><small>{r.creator ?? srcName(r)}{r.categoryLabels.length ? ` · ${r.categoryLabels.join(", ")}` : ""}</small></div></div></button>
+      <div className="mk-meta"><div><b>{r.name}</b><small>{r.creator ?? srcName(r)}{r.categoryLabels.length ? ` · ${r.categoryLabels.join(", ")}` : ""}</small></div></div></div>
     <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
       <button className="btn sm" onClick={() => onFull(r)}><Maximize2 size={13} /> Full screen</button>
       <Link className="btn sm dark" href={`/inspiration/${r.slug}/redesign`}>Use as Design Reference</Link>

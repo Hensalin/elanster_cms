@@ -54,6 +54,10 @@ Strict rules for this reference:
 `;
 }
 
+/** True for marketplace launcher links (ThemeForest "full screen preview", "?screenfull=1"). They open the live site in a
+   normal tab but refuse to be shown inside another website, so the CMS shows the cover and a direct link instead of a blank frame. */
+export const isLauncherPreview = (url: string | null | undefined) => !!url && /(full_screen_preview|screenfull|preview\/iframe)/i.test(url);
+
 /** The creator's own public preview site for a reference (found on the listing page, only Framer-hosted addresses). Cached in memory; nothing is stored or copied. */
 const previewCache = new Map<string, { url: string | null; at: number }>();
 export async function previewUrlFor(ref: Ref): Promise<string | null> {

@@ -10,8 +10,8 @@ const W = { desktop: "100%", tablet: "820px", mobile: "390px" } as const;
 
 /** Full-screen live preview inside the CMS: the creator's own public demo, shown in a frame you can scroll and click. Nothing is copied or saved. */
 export function FullPreview({ r, onClose }: { r: Ref; onClose: () => void }) {
-  const [url, setUrl] = useState<string | null | undefined>(undefined); const [dev, setDev] = useState<keyof typeof W>("desktop");
-  useEffect(() => { api(`/api/v1/admin/inspiration/${r.slug}/preview`).then((x) => setUrl(x.url)).catch(() => setUrl(null)); }, [r.slug]);
+  const [url, setUrl] = useState<string | null | undefined>(undefined); const [embeddable, setEmbeddable] = useState(true); const [live, setLive] = useState<string | null>(null); const [dev, setDev] = useState<keyof typeof W>("desktop");
+  useEffect(() => { api<{ url: string | null; embeddable: boolean; live?: string | null }>(`/api/v1/admin/inspiration/${r.slug}/preview`).then((x) => { setUrl(x.url); setEmbeddable(x.embeddable !== false); setLive(x.live ?? null); }).catch(() => { setUrl(null); setEmbeddable(false); }); }, [r.slug]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); window.addEventListener("keydown", k);
     const o = document.body.style.overflow; document.body.style.overflow = "hidden";
@@ -30,13 +30,16 @@ export function FullPreview({ r, onClose }: { r: Ref; onClose: () => void }) {
     </div>
     <div style={{ flex: 1, display: "flex", justifyContent: "center", background: "var(--bg)", padding: dev === "desktop" ? 0 : 16, minHeight: 0 }}>
       {url === undefined ? <div className="skel" aria-busy="true" style={{ width: "100%", margin: 20 }}><div /><div /></div>
-        : url ? <iframe src={url} title={`${r.name} live preview`} referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+        : url && embeddable ? <iframe src={url} title={`${r.name} live preview`} referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+            style={{ width: W[dev], maxWidth: "100%", height: "100%", border: 0, background: "#fff", borderRadius: dev === "desktop" ? 0 : 12, transition: "width .3s" }} />
+        : live ? <iframe src={live} title={`${r.name} live preview`} sandbox="allow-scripts allow-popups allow-forms"
             style={{ width: W[dev], maxWidth: "100%", height: "100%", border: 0, background: "#fff", borderRadius: dev === "desktop" ? 0 : 12, transition: "width .3s" }} />
         : r.thumb && r.source !== "framer" ? <div style={{ overflow: "auto", width: "100%", display: "grid", justifyItems: "center", alignContent: "start", gap: 14, padding: 20 }}>
           <img src={r.thumb} alt={`${r.name} preview image from ${srcName(r)}`} referrerPolicy="no-referrer" style={{ width: "min(1200px, 100%)", height: "auto", borderRadius: 12, border: "1px solid var(--line)" }} />
-          <p className="mut" style={{ margin: 0, textAlign: "center" }}>This site will not show inside another website.{" "}
-            {r.preview ? <a href={r.preview} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Open the live demo</a> : <a href={r.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Open the original listing</a>} in a new tab.</p></div>
-        : <div className="mk-empty" style={{ margin: "auto" }}>No public preview was found for this listing. <a href={r.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Open the original listing</a>.</div>}
+          <p className="mut" style={{ margin: 0, textAlign: "center" }}>{url && !embeddable ? "This marketplace demo opens on the creator's site." : "This site will not show inside another website."}{" "}
+            {url ? <a className="btn dark" href={url} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> Open the live website</a> : <a href={r.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Open the original listing</a>}</p></div>
+        : <div className="mk-empty" style={{ margin: "auto" }}>{url && !embeddable ? "This demo opens on the creator's site." : "No public preview was found for this listing."}{" "}
+            {url ? <a href={url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Open the live website</a> : <a href={r.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Open the original listing</a>}.</div>}
     </div>
   </div>);
 }
