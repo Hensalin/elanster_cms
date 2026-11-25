@@ -16,7 +16,7 @@ const BADGE = /(framer-badge|__framer-badge|template-overlay|template-badge|temp
 const POPUP = /(^|[\s_-])(cookie|cookies|cookie-banner|cookie-consent|consent|gdpr|ccpa|cc-banner|cc-window|onetrust|cookiebot|iubenda|newsletter-popup|exit-intent|promo-popup|welcome-popup|template-popup)([\s_-]|$)/i;
 const BUY = /^\s*(buy( this)?( template| theme| now)?|purchase( template| theme)?|get this (template|theme)|buy on (themeforest|envato))\s*[→>»↗]?\s*$/i;
 const SELLING = /(buy template|new template!?|buy now|get this template|purchase template)/i;
-const TRACK_SRC = /(googletagmanager|google-analytics|gtag\/js|connect\.facebook\.net|hotjar|clarity\.ms|segment\.(com|io)|mixpanel|plausible\.io|fullstory|intercom|crisp\.chat|tawk\.to|drift\.com|hs-scripts|hubspot|onetrust|cookiebot|usercentrics|cookieyes|termly|iubenda|envato|themeforest|framer\.com\/edit)/i;
+const TRACK_SRC = /(googletagmanager|google-analytics|gtag\/js|connect\.facebook\.net|hotjar|clarity\.ms|segment\.(com|io)|mixpanel|plausible\.io|fullstory|intercom|crisp\.chat|tawk\.to|drift\.com|hs-scripts|hubspot|onetrust|cookiebot|usercentrics|cookieyes|termly|iubenda|envato|themeforest|framer\.com\/edit|theme-panel|style-switcher|demo-panel|switcher\.js|purchase-panel)/i;
 const TRACK_INLINE = /(gtag\(|dataLayer\s*[=.\[]|fbq\(|_hsq|\bhj\(|clarity\(|Intercom\(|\$crisp|Tawk_API)/;
 
 export const CLEAN_JS = `(function(){var re=/(buy template|new template!?|buy now|get this template|purchase template)/i;

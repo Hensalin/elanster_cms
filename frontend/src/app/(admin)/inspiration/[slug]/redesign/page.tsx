@@ -91,7 +91,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const [logo, setLogo] = useState<Asset | null>(null); const [imgs, setImgs] = useState<Asset[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({}); const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }));
   const [qs, setQs] = useState<Question[] | null>(null); const [qa, setQa] = useState<Record<string, string>>({}); const [qBusy, setQBusy] = useState(false); const [qErr, setQErr] = useState("");
-  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"build" | "clone" | "own">("build"); const [recolor, setRecolor] = useState(false); const [look, setLook] = useState<{ html: string; css: string; name: string } | null>(null);
+  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"build" | "clone" | "own">("build"); const [recolor, setRecolor] = useState(false); const [look, setLook] = useState<{ html: string; css: string; name: string } | null>(null); const [demoUrl, setDemoUrl] = useState("");
   const [restored, setRestored] = useState(false);
   const loadedFrom = useRef<string | null>(null);
   useEffect(() => { api(`/api/v1/admin/inspiration/${slug}`).then((r: Ref) => { setRef(r); if (r.preview) setHow("clone"); }).catch((e) => toast(e.message, true)); }, [slug]); // eslint-disable-line
@@ -129,7 +129,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const create = async () => { if (step !== STEPS.length - 1 || !ok || busy) return; setErr(""); setBusy(true);
     try {
       const qaNotes = (qs ?? []).map((q) => qa[q.key]?.trim()).map((a, i) => a && `${(qs as Question[])[i].question} ${a}`).filter(Boolean).join("\n");
-      const d = await api(`/api/v1/admin/inspiration/${slug}/${how === "build" ? "build" : "clone"}`, { method: "POST", body: { name: f.name.trim(), recolor: how === "clone" && recolor, ...(look ? (how === "own" ? { own: { html: look.html, css: look.css } } : { look: { html: look.html, css: look.css } }) : {}),
+      const d = await api(`/api/v1/admin/inspiration/${slug}/${how === "build" ? "build" : "clone"}`, { method: "POST", body: { name: f.name.trim(), recolor: how === "clone" && recolor, ...(how === "clone" && demoUrl.trim() ? { demoUrl: demoUrl.trim() } : {}), ...(look ? (how === "own" ? { own: { html: look.html, css: look.css } } : { look: { html: look.html, css: look.css } }) : {}),
         brief: { name: f.name, kind: f.purpose, about: f.about, audience: f.audience, services: f.services, tone: f.tone, mode: f.mode, goals: f.goals,
           color: f.color, pages: f.pages, features: f.features, notes: [qaNotes, f.extra].filter(Boolean).join("\n").slice(0, 1200), pains: (f.pains ?? "").slice(0, 1200), different: (f.different ?? "").slice(0, 600), limits: (f.limits ?? "").slice(0, 400), phone: f.phone, email: f.email, whatsapp: f.whatsapp, address: f.address,
           social: f.social, language: f.language, inspiration: `Reference: ${ref?.name}`, fidelity: f.fidelity || "close", imageStyle: f.imageStyle || "reference" },
@@ -213,6 +213,9 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
               }} /></label>
               {look && <span className="mk-badge">{look.name} <button type="button" onClick={() => { setLook(null); if (how === "own") setHow(ref?.preview ? "clone" : "build"); }} aria-label="Remove the design file" style={{ all: "unset", cursor: "pointer", marginLeft: 6 }}>×</button></span>}
               <small className="mut">The AI reads its fonts, colours, spacing and section layout and follows that look. Its words and pictures are never copied.</small></div></div>
+          {how === "clone" && last && /(full_screen_preview|screenfull|preview\/iframe)/i.test(ref?.preview ?? "") && <div className="field"><label htmlFor="r-demo">Live demo address of this template <span className="mut">(needed once)</span></label>
+            <input id="r-demo" type="url" inputMode="url" placeholder="https://…" value={demoUrl} onChange={(e) => setDemoUrl(e.target.value)} autoComplete="off" spellCheck={false} />
+            <small className="mut">The marketplace link only opens in a browser, so the CMS cannot copy it. Open the template&apos;s &ldquo;Live Preview&rdquo;, copy the website address from the top of the page and paste it here. It is remembered for this template.</small></div>}
           {how === "clone" && last && <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={recolor} onChange={(e) => setRecolor(e.target.checked)} /> Use my brand colour instead of the reference&apos;s main colour</label>}
           <div className="field"><label htmlFor="r-l">Logo <span className="mut">(PNG, JPG or WebP, up to 2.4 MB)</span></label><input id="r-l" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => pick(e.target.files, true)} />{logo && <small>Selected: {logo.name}</small>}</div>
           <div className="field"><label htmlFor="r-i">Your own images <span className="mut">(up to 6)</span></label><input id="r-i" type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => pick(e.target.files, false)} />{imgs.length > 0 && <small>{imgs.length} selected: {imgs.map((i) => i.name).join(", ")}</small>}
@@ -249,7 +252,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
         {err && <p className="err-text" role="alert">{err}</p>}
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 20, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
           <button type="button" className="btn" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}><ArrowLeft size={14} /> Back</button>
-          {last ? <button type="button" className="btn dark" disabled={!ok || busy} onClick={create}><Sparkles size={15} /> {busy ? (how === "build" ? "Building…" : "Copying and rewriting…") : how === "clone" ? "Copy it and use my content" : how === "own" ? "Use my HTML file and my content" : "Create my website"}</button>
+          {last ? <button type="button" className="btn dark" disabled={!ok || busy || (how === "clone" && /(full_screen_preview|screenfull|preview\/iframe)/i.test(ref?.preview ?? "") && !/^https:\/\/\S+\.\S+/.test(demoUrl.trim()))} onClick={create}><Sparkles size={15} /> {busy ? (how === "build" ? "Building…" : "Copying and rewriting…") : how === "clone" ? "Copy it and use my content" : how === "own" ? "Use my HTML file and my content" : "Create my website"}</button>
             : <button type="button" className="btn dark" disabled={!stepReady[step]} onClick={next}>Next <ArrowRight size={14} /></button>}
         </div>
       </div>

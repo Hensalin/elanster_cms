@@ -152,7 +152,7 @@ const WEBFLOW: W[] = [
 ];
 
 /* Listings saved by `npm run sync:framer` (real data read from Framer's public pages on the user's own computer). Read once at start. */
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 type Synced = { slug: string; name?: string; creator?: string; description?: string; groups: string[]; free?: boolean; price?: number | null; preview?: string; missing?: boolean };
 export const SYNC_FILE = path.join(process.cwd(), "data", "framer-refs.json");
@@ -182,6 +182,11 @@ const WEBFLOW_HAND: Ref[] = WEBFLOW.map(([slug, name, url, cats, note]) => ({ so
 const WEBFLOW_FILE = path.join(process.cwd(), "data", "webflow-refs.json");
 const CHURCH_FILE = path.join(process.cwd(), "data", "church-refs.json");
 const THEMEFOREST_FILE = path.join(process.cwd(), "data", "themeforest-refs.json");
+/* Marketplace listings (ThemeForest) link to a launcher page that only opens in a browser. data/demo-links.json holds the real, public demo address of a
+   listing (slug -> address); it replaces the launcher as the reference's live demo. New ones are saved here when a person gives the address while copying. */
+const DEMO_FILE = path.join(process.cwd(), "data", "demo-links.json");
+const readDemoLinks = (): Record<string, string> => { try { const j = JSON.parse(readFileSync(DEMO_FILE, "utf8")); return j && typeof j === "object" ? j : {}; } catch { return {}; } };
+export function saveDemoLink(slug: string, url: string) { const l = readDemoLinks(); l[slug] = url; writeFileSync(DEMO_FILE, JSON.stringify(l, null, 2) + "\n"); cache = null; }
 type WebflowRow = { slug: string; name: string; url: string; preview: string | null; image?: string | null; creator: string | null; price: number | null; groups: string[] };
 type ChurchRow = { slug: string; name: string; url: string; preview?: string; thumb?: string; creator: string | null; source: "webflow" | "other"; sourceLabel: string; note: string };
 type ThemeForestRow = { slug: string; name: string; url: string; preview?: string; image?: string; creator: string | null; price: number | null; groups: string[] };
@@ -214,7 +219,7 @@ function readThemeForestSynced(exclude: Set<string>): Ref[] {
 let cache: { at: number; list: Ref[] } | null = null;
 const mtime = (f: string) => { try { return statSync(f).mtimeMs; } catch { return 0; } };
 export function allRefs(): Ref[] {
-  const m = mtime(SYNC_FILE) + mtime(WEBFLOW_FILE) + mtime(CHURCH_FILE) + mtime(THEMEFOREST_FILE);
+  const m = mtime(SYNC_FILE) + mtime(WEBFLOW_FILE) + mtime(CHURCH_FILE) + mtime(THEMEFOREST_FILE) + mtime(DEMO_FILE);
   if (cache && cache.at === m) return cache.list;
   const list = (() => {
   const byslug = new Map(FRAMER_REFS.map((r) => [r.slug, r]));
@@ -227,7 +232,8 @@ export function allRefs(): Ref[] {
   const webflowRefs = [...WEBFLOW_HAND, ...readWebflowSynced()];
   const churchRefs = readChurchSynced(webflowRefs);
   const seen = new Set([...webflowRefs, ...churchRefs].map((r) => r.url.replace(/\/$/, "")));
-  return [...byslug.values(), ...webflowRefs, ...churchRefs, ...readThemeForestSynced(seen)];
+  const links = readDemoLinks();
+  return [...byslug.values(), ...webflowRefs, ...churchRefs, ...readThemeForestSynced(seen)].map((r) => (links[r.slug] ? { ...r, preview: links[r.slug] } : r));
   })();
   cache = { at: m, list }; return list;
 }

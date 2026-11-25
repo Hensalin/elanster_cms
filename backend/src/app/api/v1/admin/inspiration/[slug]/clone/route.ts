@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { admin, fail, json } from "@/lib/http";
-import { findRef } from "@/lib/framerrefs";
+import { findRef, saveDemoLink } from "@/lib/framerrefs";
+import { isLauncherPreview } from "@/lib/inspiration";
 import { cloneDemo } from "@/lib/refclone";
 import { briefSchema } from "@/lib/aibrief";
 import { hasAiKey } from "@/lib/aisite";
@@ -12,7 +13,7 @@ import { hit } from "@/lib/ratelimit";
 
 export const maxDuration = 300;
 // Without a brief this is the plain copy (as before). With a brief, the copy is made the client's own: every text and picture is replaced (clonerewrite.ts).
-const body = z.object({ name: z.string().trim().min(2).max(80), brief: briefSchema.optional(), existing: buildBody.shape.existing, logo: buildBody.shape.logo, images: buildBody.shape.images, recolor: z.boolean().default(false), own: z.object({ html: z.string().min(20).max(400_000), css: z.string().max(400_000).default("") }).optional() });
+const body = z.object({ name: z.string().trim().min(2).max(80), brief: briefSchema.optional(), existing: buildBody.shape.existing, logo: buildBody.shape.logo, images: buildBody.shape.images, recolor: z.boolean().default(false), demoUrl: z.string().trim().url().max(300).refine((u) => /^https:\/\//i.test(u), "Use an https:// address").optional(), own: z.object({ html: z.string().min(20).max(400_000), css: z.string().max(400_000).default("") }).optional() });
 type Ctx = { params: Promise<{ slug: string }> };
 
 /** The client's own HTML file (and stylesheet) as the site to start from, instead of a copied demo. */
@@ -32,7 +33,11 @@ export const POST = admin<Ctx>(async (req, c, user) => {
   if (d.brief && !hasAiKey()) return fail("The AI is not connected yet. Add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY to the backend settings.", 422);
   if (d.brief && await hit(`clone:${user.id}`, 6, 3_600_000)) return fail("Limit reached: 6 copies with your own content per hour. Try again later.", 429);
   try {
-    const cloned = d.own ? ownSite(d.own) : await cloneDemo(ref);
+    // A marketplace link cannot be opened by the CMS, so the person gives the template's real demo address once; it is remembered for next time.
+    const useDemo = !d.own && !!d.demoUrl && (!ref.preview || isLauncherPreview(ref.preview));
+    if (!d.own && !useDemo && isLauncherPreview(ref.preview)) return fail("This marketplace link only opens in a browser. Paste the template's live demo address (the real website address) so it can be copied.", 422);
+    const cloned = d.own ? ownSite(d.own) : await cloneDemo(useDemo ? { ...ref, preview: d.demoUrl } : ref);
+    if (useDemo) saveDemoLink(ref.slug, d.demoUrl!);
     if (!cloned.files.some((f) => /\.html?$/i.test(f.path))) return fail("No pages could be copied from this demo.", 502);
     const cleaned = cleanClone(cloned.files); let files = cleaned.files; let report = null; let pagesSource: unknown = {};
     if (d.brief) { const r = await rewriteClone(files, d.brief, { existing: d.existing, logo: d.logo, images: d.images, color: d.recolor ? d.brief.color : undefined }); files = r.files; report = r.report; pagesSource = r.source; }
