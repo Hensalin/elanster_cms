@@ -302,3 +302,7 @@ Run `npm run db:update` in `backend/` once first: it adds `site_drafts.history_s
 - **Tested end to end** in a browser with the real screens against an in-memory stand-in for the backend (same library code): select, colour, size, link (and a refused
   `javascript:` link), library picture, move + undo, add social links after a section, 4 styles, AI on one section, delete + undo, words, icon colour, video address,
   select parent / whole section. The AI itself and live reference sites were not exercised (a stand-in AI and a local fake page were used).
+
+## 9. Skills prompt now covers every skill area
+
+`backend/src/lib/skills.ts` holds 21 layers (about 10,600 tokens, cached after the first request): role, design, reference clone, reading a reference, typography, colour, layout and spacing, page sections, imagery and icons, motion, effects and 3D (no libraries), anti-AI-slop, craft, responsive, accessibility, SEO and performance, forms and edge cases, copy, pain points, self-review, design review. Rules that the CMS cannot honour (sitemap, share image, invented contact address, WebGL) were left out on purpose.
