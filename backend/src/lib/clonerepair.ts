@@ -15,6 +15,13 @@ export function missingFiles(files: DraftFile[]): string[] {
     for (const m of f.content.matchAll(/<link\b[^>]*>/gi)) { const h = /\bhref=["']([^"']+)["']/i.exec(m[0])?.[1]; if (h && /stylesheet|icon/i.test(m[0])) { const t = resolveLink(f.path, h, have); if (t && !have.has(t) && (TEXT.test(t) || BIN.test(t))) out.add(t); } }
     for (const m of f.content.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)) { const t = resolveLink(f.path, m[1], have); if (t && !have.has(t) && TEXT.test(t)) out.add(t); }
   }
+  for (const f of htmlPages(files)) {
+    const refs: string[] = [];
+    for (const m of f.content.matchAll(/\s(?:src|poster|data-src|data-bg|data-background)\s*=\s*["']([^"']+)["']/gi)) refs.push(m[1]);
+    for (const m of f.content.matchAll(/\s(?:srcset|data-srcset)\s*=\s*["']([^"']+)["']/gi)) for (const part of m[1].split(",")) refs.push(part.trim().split(/\s+/)[0] ?? "");
+    for (const m of f.content.matchAll(/url\(\s*(['"]?)(?!data:|https?:|\/\/|#)([^'")]+)\1\s*\)/gi)) refs.push(m[2]);
+    for (const h of refs) { const t = resolveLink(f.path, h, have); const p = t?.split(/[?#]/)[0]; if (p && !have.has(p) && BIN.test(p)) out.add(p); }
+  }
   for (const f of files) if (!f.b64 && /\.css$/i.test(f.path)) for (const m of f.content.matchAll(/url\(\s*(['"]?)(?!data:|https?:|\/\/|#)([^'")]+)\1\s*\)/gi)) {
     const t = resolveLink(f.path, m[2], have); const p = t?.split(/[?#]/)[0];
     if (p && !have.has(p) && BIN.test(p)) out.add(p);

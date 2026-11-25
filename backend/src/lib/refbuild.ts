@@ -5,6 +5,7 @@ import { buildMasterPrompt, MASTER_SYSTEM } from "./masterprompt";
 import { referenceBlock, type Analysis } from "./inspiration";
 import { findStockPhotos } from "./stockphotos";
 import { detectFromFiles, detectReferenceDesign } from "./refdesign";
+import { completeSite } from "./sitecomplete";
 import type { Ref } from "./framerrefs";
 import type { DraftFile } from "@/db/schema";
 
@@ -46,8 +47,10 @@ export async function buildFromReference(d: z.infer<typeof buildBody>, ref: Ref,
     brief, design: buildDesign(brief), ref, analysis, refFacts, colors: d.colors, existing: d.existing,
     assetNotes: notes.map((n) => n.replace(/^- /, "").replace(/`/g, "")), hasOwnPhotos: d.images.length > 0, hasStockPhotos: !!stockNote,
   });
-  const files = await generateSite(md, undefined, MASTER_SYSTEM);
-  return { files: [...files.map((f): DraftFile => ({ path: f.path, content: f.content })), ...assets], promptMd: md };
+  const generated = await generateSite(md, undefined, MASTER_SYSTEM);
+  // The AI often stops after a few pages: the pages the client chose that are missing are written afterwards, and links and menu names are put right.
+  const done = await completeSite(generated, d.brief, { existing: d.existing });
+  return { files: [...done.files.map((f): DraftFile => ({ path: f.path, content: f.content })), ...assets], promptMd: md, notes: done.notes };
 }
 
 /** The previous PROMPT.md for the same input (not sent anywhere): used only to measure the master prompt's savings. */

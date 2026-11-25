@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleAlert, CircleCheck, CircleX, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
 import { api } from "@/components/ui";
 import type { DFile } from "@/components/DraftPreview";
@@ -49,14 +49,18 @@ export function RepairBanner({ draftId, files, isClone, onApplied }: { draftId: 
     api(`/api/v1/admin/drafts/${draftId}/polish`).then((r: { checks: Check[] }) => { if (live) setLost(r.checks.find((c) => c.id === "files" && c.status === "fail")?.detail ?? ""); }).catch(() => {});
     return () => { live = false; };
   }, [draftId, files, isClone]);
-  if (!isClone || (!lost && !done)) return null;
   const repair = async () => {
     setBusy(true); setErr("");
     try { const r = await api(`/api/v1/admin/drafts/${draftId}/repair`, { method: "POST", body: {} }); onApplied(r.files, r.textFields); setLost(""); setDone(r.added.length ? `Repaired: ${r.added.length} missing file(s) added. You can undo this in History.` : "Nothing could be fetched. The reference's demo may be offline."); }
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
+  // Missing files make the copy look broken, so the repair runs once by itself; the button stays for a second try.
+  const tried = useRef(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (lost && !tried.current) { tried.current = true; void repair(); } }, [lost]);
+  if (!isClone || (!lost && !done)) return null;
   return (<div className="card" role="status" style={{ marginBottom: 14, borderColor: lost ? "#d97706" : undefined }}>
-    {lost ? <><b>This copy looks broken because some files are missing.</b> <span className="mut">{lost.replace("Use “Repair this copy”.", "")}</span>
+    {lost ? <><b>This copy has files missing (styles, scripts or pictures).</b> <span className="mut">{lost}</span>
       <div style={{ marginTop: 8 }}><button type="button" className="btn dark sm" disabled={busy} onClick={repair}>{busy ? "Fetching the missing files…" : "Repair this copy"}</button></div></> : <span style={{ color: "var(--ok, #16a34a)" }}>{done}</span>}
     {err && <p className="err-text" role="alert" style={{ margin: "6px 0 0" }}>{err}</p>}
   </div>);

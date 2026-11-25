@@ -129,7 +129,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const create = async () => { if (step !== STEPS.length - 1 || !ok || busy) return; setErr(""); setBusy(true);
     try {
       const qaNotes = (qs ?? []).map((q) => qa[q.key]?.trim()).map((a, i) => a && `${(qs as Question[])[i].question} ${a}`).filter(Boolean).join("\n");
-      const d = await api(`/api/v1/admin/inspiration/${slug}/${how === "build" ? "build" : "clone"}`, { method: "POST", body: { name: f.name.trim(), ...(how === "clone" && demoUrl.trim() ? { demoUrl: demoUrl.trim() } : {}),
+      const d = await api(`/api/v1/admin/inspiration/${slug}/${how === "build" ? "build" : "clone"}`, { method: "POST", body: { name: f.name.trim(), recolor: f.color !== DEFAULT_F.color, ...(how === "clone" && demoUrl.trim() ? { demoUrl: demoUrl.trim() } : {}),
         brief: { name: f.name, kind: f.purpose, about: f.about, audience: f.audience, services: f.services, tone: f.tone, mode: f.mode, goals: f.goals,
           color: f.color, pages: f.pages, features: f.features, notes: [qaNotes, f.extra].filter(Boolean).join("\n").slice(0, 1200), pains: (f.pains ?? "").slice(0, 1200), different: (f.different ?? "").slice(0, 600), limits: (f.limits ?? "").slice(0, 400), phone: f.phone, email: f.email, whatsapp: f.whatsapp, address: f.address,
           social: f.social, language: f.language, inspiration: `Reference: ${ref?.name}`, fidelity: f.fidelity || "close", imageStyle: f.imageStyle || "reference" },

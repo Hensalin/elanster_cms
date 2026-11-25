@@ -5,14 +5,15 @@ import type { briefSchema } from "./aibrief";
 import { ANTI_SLOP, COPY, PAIN_POINTS, SEO_PERF, TYPOGRAPHY } from "./skills";
 import { applyDraftEdits, draftFields } from "./draftfields";
 import { imageSlots, replaceImage } from "./draftassets";
-import { findStockPhotos } from "./stockphotos";
 import { readThemeVars, setThemeVars } from "./theme";
+import { brandSwap, recolorSite, relinkDead, tidyMenu } from "./clonebrand";
+import { findStockPhotos } from "./stockphotos";
 import { deletePage, duplicatePage, homePath, listPages, relabelMenu, reorderPages, setMenu, setStatus, slugFrom, slugOf, updatePage } from "./pagemanager";
 
 /* "Copy the whole website, then make it mine": a reference's demo has been copied into a draft (refclone.ts); this swaps its content for the client's.
    - Every piece of text goes to the AI in a few batches (one call per ~200 texts, the fixed instructions are cached) and comes back as new words for the
      same place, written from the client's own facts. Only text the editor already knows about is replaced, so layout, structure and scripts stay exactly as copied.
-   - Every photograph is replaced: with the client's own pictures first, then free stock photos, and where there are none, a plain tinted frame of the same
+   - Photographs: the client's own pictures replace the first ones; every other picture stays as copied so the site is complete (the client is told to swap them before publishing). Before, a plain tinted frame of the same
      shape (never the creator's photograph). Icons and drawings are left as copied; they can be replaced one by one in the editor.
    - The copy is made safe for phones: a viewport tag on every page and rules that keep pictures and tables inside the screen. The creator's own
      breakpoints are kept; a copy that has none is reported so the client knows. */
@@ -38,7 +39,7 @@ function parseJson(text: string): Record<string, string> {
   const a = text.indexOf("{"), b = text.lastIndexOf("}"); if (a < 0 || b <= a) return {};
   try { const j = JSON.parse(text.slice(a, b + 1)) as Record<string, unknown>; const out: Record<string, string> = {}; for (const [k, v] of Object.entries(j)) if (typeof v === "string") out[k] = clean(v); return out; } catch { return {}; }
 }
-const facts = (b: Brief, existing: string) => [
+export const facts = (b: Brief, existing: string) => [
   `Name: ${b.name}`, `Kind: ${b.kind}`, `About: ${b.about}`, b.audience && `For: ${b.audience}`, b.services && `What they offer / do: ${b.services}`, b.pains && `Visitors' worries: ${b.pains}`, b.different && `What is different: ${b.different}`,
   b.limits && `Limits: ${b.limits}`, `Voice: ${b.tone}`, b.language && `Language: ${b.language}`, b.address && `Address: ${b.address}`, b.phone && `Phone: ${b.phone}`, b.email && `Email: ${b.email}`,
   b.pages?.length && `Pages the client wants (name the menu and page headings after these): ${b.pages.join(", ")}`, b.goals?.length && `Goals of the site: ${b.goals.join(", ")}`, b.features?.length && `Features they want: ${b.features.join(", ")}`, b.social && `Social links: ${b.social}`,
@@ -55,8 +56,6 @@ export function rewritable(files: DraftFile[]): { key: string; tag: string; text
   return out;
 }
 
-const tint = (w: number, h: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#e7e4de"/></svg>`;
-const typeOf = (p: string): Upload["type"] => (/\.png$/i.test(p) ? "image/png" : /\.webp$/i.test(p) ? "image/webp" : "image/jpeg");
 
 // The pages of the copy follow the client's pages: each page the client wants is built on the reference page that suits it best (its layout and styles stay as copied),
 // reference pages nobody needs are removed, and the menu and page order follow the client's list. Pictures are never touched here.
@@ -125,34 +124,49 @@ export function makeResponsive(files: DraftFile[]): { files: DraftFile[]; mediaQ
   return { files: cur, mediaQueries: report.mediaQueries, notes: report.notes };
 }
 
-export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; ai?: boolean; color?: string } = {}): Promise<{ files: DraftFile[]; report: RewriteReport; source: unknown }> {
+export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; ai?: boolean; color?: string; refName?: string; online?: boolean } = {}): Promise<{ files: DraftFile[]; report: RewriteReport; source: unknown }> {
   const report: RewriteReport = { texts: 0, changedTexts: 0, batches: 0, pictures: 0, placeholders: 0, mediaQueries: 0, notes: [] };
   let cur = files; let source: unknown = {};
 
   // 0) pages: the copy gets the client's pages
   if (o.ai !== false && brief.pages?.length) { const p = await planPages(cur, brief.pages, report.notes); cur = p.files; source = p.source; }
 
+  // 0b) the menu lists only pages the copy has
+  { const t = tidyMenu(cur); cur = t.files; if (t.removed) report.notes.push(`${t.removed} menu entr${t.removed === 1 ? "y" : "ies"} that led to pages this site does not have were removed.`); }
+
+  { const d = relinkDead(cur); cur = d.files; if (d.changed) report.notes.push(`${d.changed} link(s) to pages this site does not have now go to the home page.`); }
+
   // 1) text
   { const t = await rewriteTexts(cur, brief, { existing: o.existing, ai: o.ai }); cur = t.files; report.texts = t.texts; report.changedTexts = t.changed; report.batches = t.batches; report.notes.push(...t.notes); }
 
-  // 2) pictures: the client's own, then free stock photos, then a plain frame of the same shape
+  // 1b) the reference's name, logo, titles and descriptions become the client's
+  { const b = brandSwap(cur, brief, { refName: o.refName, logo: o.logo }); cur = b.files; report.notes.push(...b.notes); }
+
+  // 2) pictures: the client's own replace the copied ones; the rest stay as copied
   const slots = imageSlots(cur, { raster: true }).filter((s) => !/^(images\/)?(favicon|apple-touch)/i.test(s.path)).slice(0, 40);
   const own = [...(o.images ?? [])];
   const logoSlot = o.logo ? slots.find((s) => /logo/i.test(s.path) || /logo/i.test(s.alt)) : undefined;
   if (o.logo && logoSlot) { const r = replaceImage(cur, logoSlot.path, { name: "logo", type: o.logo.type, b64: o.logo.b64 }); if (r.ok) { cur = r.files; report.pictures++; } }
   const rest = slots.filter((s) => s !== logoSlot && !/logo/i.test(s.path));
-  let stock: { path: string; content: string }[] = [];
-  if (rest.length > own.length) { try { stock = await findStockPhotos(brief.kind.replace(/\b(website|site)\b/gi, "").trim().slice(0, 60) || "community", Math.min(6, rest.length - own.length)); } catch { stock = []; } }
-  const pool: Upload[] = [...own, ...stock.map((s, i): Upload => ({ name: `stock-${i + 1}`, type: typeOf(s.path), b64: s.content }))];
+  // Where the client has too few photos of their own, free online photos (CC0) that fit what they do take the biggest places; every other picture stays as copied.
+  let stock: { path: string; content: string; credit: string }[] = [];
+  if (o.online !== false && rest.length > own.length) {
+    const kind = brief.kind.replace(/\b(website|site|company|business)\b/gi, "").trim().slice(0, 40) || "community";
+    for (const q of [`${kind} interior`, `${kind} congregation`, `${kind} community gathering`, `${kind} children`, `${kind} prayer`, `${kind} volunteers`]) { try { stock.push(...await findStockPhotos(q, 3)); } catch { /* the search is a nice-to-have */ } if (stock.length >= Math.min(14, rest.length - own.length)) break; }
+    stock = stock.filter((p, i, a) => a.findIndex((x) => x.content === p.content) === i);
+  }
+  const pool: Upload[] = [...own, ...stock.map((p, i): Upload => ({ name: `online-${i + 1}`, type: /\.png$/i.test(p.path) ? "image/png" : /\.webp$/i.test(p.path) ? "image/webp" : "image/jpeg", b64: p.content }))];
+  rest.sort((a, b) => (b.width ?? 0) * (b.height ?? 0) - (a.width ?? 0) * (a.height ?? 0));
   const seenPaths = new Set<string>();
   for (let i = 0; i < rest.length; i++) {
     const s = rest[i]; if (seenPaths.has(s.path)) continue; seenPaths.add(s.path);
     if (!cur.some((f) => f.path === s.path)) continue;   // already swapped along with another slot that used the same file
-    if (pool.length) { const p = pool[i % pool.length]; const r = replaceImage(cur, s.path, { name: p.name, type: p.type, b64: p.b64 }); if (r.ok) { cur = r.files; report.pictures++; } }
-    else { const w = Math.min(Math.max(s.width ?? 800, 100), 2400), h = Math.min(Math.max(s.height ?? 600, 60), 2400); const r = replaceImage(cur, s.path, { name: "photo-frame", type: "image/svg+xml" as never, b64: Buffer.from(tint(w, h)).toString("base64") }); if (r.ok) { cur = r.files; report.placeholders++; } }
+    if (i < pool.length) { const p = pool[i]; const r = replaceImage(cur, s.path, { name: p.name, type: p.type, b64: p.b64 }); if (r.ok) { cur = r.files; report.pictures++; } }
+    // no photo of the client's own for this place: the copied picture stays, so the site is complete and looks like the reference
   }
-  if (report.placeholders) report.notes.push(`${report.placeholders} picture(s) are plain frames, because no photos were supplied. Click one and upload your own or make one with AI.`);
-  if (stock.length) report.notes.push("Some pictures are free stock photos. They are not photos of your church, so replace them when you have your own.");
+  if (stock.length) { cur = [...cur, { path: "images/CREDITS.txt", content: Buffer.from(`Free online photos used on this site (CC0 / public domain, no attribution required):\n\n${stock.map((p) => p.credit).join("\n")}\n`).toString("base64"), b64: true }]; report.notes.push("Some pictures are free online photos that fit your kind of site. They are not photos of your own place or people, so replace them when you have your own."); }
+  const kept = rest.length - report.pictures + (o.logo && logoSlot ? 1 : 0);
+  if (kept > 0) report.notes.push(`${kept} picture(s) are the reference's own images, kept so the site looks complete. Replace them with your own photos before you publish (click a picture, or use Pages > pictures).`);
 
   // 2b) the brand colour, only when the client asked for it: the reference's own main colour variable is overridden
   if (o.color && /^#[0-9a-f]{6}$/i.test(o.color)) {
@@ -160,6 +174,9 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
     const r = names.length ? setThemeVars(cur, Object.fromEntries(names.slice(0, 3).map((n) => [n, o.color!]))) : null;
     if (r && r.ok) cur = r.files; else report.notes.push("The copied website does not keep its colours in named variables, so your brand colour was not applied. Change colours by clicking an element in the editor.");
   }
+
+  // 2c) the client's colour, when they chose one
+  if (o.color) { const c = recolorSite(cur, o.color); cur = c.files; report.notes.push(...c.notes); }
 
   // 3) phones
   { const r = makeResponsive(cur); cur = r.files; report.mediaQueries = r.mediaQueries; report.notes.push(...r.notes); }

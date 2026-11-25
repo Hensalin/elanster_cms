@@ -8,6 +8,7 @@ import { briefSchema } from "@/lib/aibrief";
 import { hasAiKey } from "@/lib/aisite";
 import { rewriteClone } from "@/lib/clonerewrite";
 import { cleanClone } from "@/lib/cloneclean";
+import { repairFiles } from "@/lib/clonerepair";
 import { buildBody } from "@/lib/refbuild";
 import { hit } from "@/lib/ratelimit";
 
@@ -39,8 +40,10 @@ export const POST = admin<Ctx>(async (req, c, user) => {
     const cloned = d.own ? ownSite(d.own) : await cloneDemo(useDemo ? { ...ref, preview: d.demoUrl } : ref);
     if (useDemo) saveDemoLink(ref.slug, d.demoUrl!);
     if (!cloned.files.some((f) => /\.html?$/i.test(f.path))) return fail("No pages could be copied from this demo.", 502);
-    const cleaned = cleanClone(cloned.files); let files = cleaned.files; let report = null; let pagesSource: unknown = {};
-    if (d.brief) { const r = await rewriteClone(files, d.brief, { existing: d.existing, logo: d.logo, images: d.images, color: d.recolor ? d.brief.color : undefined }); files = r.files; report = r.report; pagesSource = r.source; }
+    const cleaned = cleanClone(cloned.files); let files = cleaned.files; let report = null;
+    // pictures a page names that the copy missed are fetched from the same place on the demo
+    const demo = (useDemo ? d.demoUrl : ref.preview) ?? ""; if (!d.own && /^https?:\/\//i.test(demo)) { try { files = (await repairFiles(files, demo.endsWith("/") ? demo : demo.replace(/[^/]*$/, ""))).files; } catch { /* the copy is still usable; the editor offers a repair */ } } let pagesSource: unknown = {};
+    if (d.brief) { const r = await rewriteClone(files, d.brief, { existing: d.existing, logo: d.logo, images: d.images, color: d.recolor ? d.brief.color : undefined, refName: ref.name }); files = r.files; report = r.report; pagesSource = r.source; }
     const source = { reference: { slug: ref.slug, name: ref.name, creator: ref.creator, url: ref.url, preview: ref.preview }, clone: { url: ref.preview, pages: cloned.pages, assets: cloned.assets, cleaned: cleaned.report, at: new Date().toISOString(), ...(report ? { rewrite: report } : {}) }, ...(d.brief ? { brief: d.brief } : {}), ...((pagesSource as { pages?: object }).pages ? { pages: (pagesSource as { pages: object }).pages } : {}) };
     const [saved] = await db.insert(schema.siteDrafts).values({ name: d.name, kind: "ai", source, files, createdBy: user.id }).returning({ id: schema.siteDrafts.id });
     await db.insert(schema.activityLogs).values({ userId: user.id, action: "DRAFT_CREATE", entity: "draft", entityId: saved.id, summary: `Copied ${cloned.pages} pages of ${ref.name} into a draft${d.brief ? " and rewrote them with the client's content" : ""}` });

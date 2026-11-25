@@ -253,10 +253,10 @@ const brandOf = (title: string) => { const m = /^(.*?)\s*[|–—-]\s*([^|–—
 const pageTitleFor = (homeTitle: string, title: string) => { const b = brandOf(homeTitle); return b && b.toLowerCase() !== title.toLowerCase() ? `${title} | ${b}` : title; };
 
 /** A new page built from the home page's own header, footer, scripts and styles, with new content in the middle. */
-function shellFrom(files: DraftFile[], title: string, description: string, blocks: string[]): string | null {
+function shellFrom(files: DraftFile[], title: string, description: string, blocks: string[], raw?: string): string | null {
   const homeF = files.find((f) => f.path === homePath(files) && !f.b64); if (!homeF) return null;
   const tokens = siteTokens(files, homeF.path);
-  const content = [heading(title), ...blocks.map((k) => (k === "_text" ? textBlock : SECTION_LIBRARY.find((t) => t.key === k)?.variants[0]?.html ?? ""))].filter(Boolean).map((b) => bindTokens(b, tokens)).join("\n");
+  const content = raw !== undefined ? raw : [heading(title), ...blocks.map((k) => (k === "_text" ? textBlock : SECTION_LIBRARY.find((t) => t.key === k)?.variants[0]?.html ?? ""))].filter(Boolean).map((b) => bindTokens(b, tokens)).join("\n");
   let html = homeF.content; const secs = listSections(html);
   const middle = secs.filter((s) => s.kind !== "header" && s.kind !== "footer").sort((a, b) => b.start - a.start);
   let at = -1;
@@ -269,6 +269,9 @@ function shellFrom(files: DraftFile[], title: string, description: string, block
   html = setMeta(html, "property", "og:url", "");
   return html;
 }
+
+/** A new page built on the site's own header, footer, scripts and styles, with the given HTML as its content (used to add a page the AI left out). */
+export const buildPage = (files: DraftFile[], title: string, description: string, contentHtml: string) => shellFrom(files, title, description, [], contentHtml);
 
 export type AddInput = { title: string; slug?: string; template: TemplateKey; copyFrom?: string; description?: string; nav: boolean; status: "draft" | "published" };
 export function addPage(files: DraftFile[], source: unknown, a: AddInput): Out {

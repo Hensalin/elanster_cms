@@ -9,15 +9,15 @@ import type { DraftFile } from "@/db/schema";
    the right to reuse. */
 
 export const UA = "ElansterCMS-Clone/1.0 (copies a public demo into an editable draft)";
-const MAX_PAGES = 12;
+const MAX_PAGES = 40;
 const MAX_CSS = 24;
 const MAX_SCRIPTS = 40;
-const MAX_ASSETS = 60;
+const MAX_ASSETS = 200;
 const PAGE_BYTES = 4_000_000;
 const CSS_BYTES = 800_000;
 const SCRIPT_BYTES = 600_000;
 const ASSET_BYTES = 3_000_000;
-const TOTAL_ASSET_BYTES = 30_000_000;
+const TOTAL_ASSET_BYTES = 60_000_000;
 const ASSET_EXT = /\.(png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf)(\?|$)/i;
 const SKIP_EXT = /\.(css|js|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|pdf|xml|json|txt|zip|mp4)(\?|$)/i;
 
@@ -30,6 +30,12 @@ export const fetchPublic: typeof safeFetch = async (url, opts) => {
   } catch { /* a challenge or network failure: try curl below */ }
   return curlFetch(url, opts);
 };
+
+/* Framer and Webflow sites keep their stylesheets, pictures and fonts on the platform's own storage, not on the demo's host. Those addresses are copied too
+   (so the draft is complete and its pictures can be replaced); the platform's scripts stay where they are, because they load more files of their own. */
+const BUILDER_CDN = /(^|\.)(framerusercontent\.com|website-files\.com|webflow\.com|webflow\.io|d3e54v103j8qbb\.cloudfront\.net)$/i;
+const mayFetch = (abs: string, origin: string) => { if (abs.startsWith(origin)) return true; try { return BUILDER_CDN.test(new URL(abs).hostname); } catch { return false; } };
+const BUDGET_MS = 110_000;   // one copy never runs longer than this: what was fetched by then is kept
 
 type RefItem = { abs: string; raws: Set<string> };
 type Pair = [string, string];
@@ -114,6 +120,13 @@ async function downloadAsset(item: RefItem, index: number, spent: { n: number })
   return { file, pairs };
 }
 
+/** How a file at `from` names the file at `to` (both paths inside the site): "../images/3.png" from css/style.css. */
+function relativeFrom(from: string, to: string): string {
+  const a = from.split("/").slice(0, -1), b = to.split("/"); const name = b.pop()!;
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return [...Array(a.length - i).fill(".."), ...b.slice(i), name].join("/");
+}
+
 /** Applies replacements longest first, so a short relative name cannot corrupt a longer one. */
 function rewrite(text: string, pairs: Pair[]): string {
   const sorted = [...pairs].filter(([a, b]) => a && a !== b).sort((x, y) => y[0].length - x[0].length);
@@ -125,14 +138,14 @@ function rewrite(text: string, pairs: Pair[]): string {
 export async function cloneDemo(ref: Ref): Promise<{ files: DraftFile[]; pages: number; assets: number; url: string }> {
   const startUrl = ref.preview;
   if (!startUrl || !/^https?:\/\//i.test(startUrl)) throw new Error("This reference has no public demo address to copy.");
-  const start = new URL(startUrl); const origin = start.origin;
+  const start = new URL(startUrl); const origin = start.origin; const t0 = Date.now(); const late = () => Date.now() - t0 > BUDGET_MS;
   const home = await getText(startUrl, PAGE_BYTES);
   if (!home) throw new Error("The creator's demo could not be opened right now. Check that it is online, or use the original listing link.");
 
   // 1) Pages: breadth-first from the demo's own home page, only addresses on the same host and under the demo folder.
   const pages: Page[] = [{ url: home.url, html: home.text, file: "index.html" }];
   const used = new Set(["index.html"]); const seen = new Set([home.url]); const queue = internalLinks(home.text, new URL(home.url));
-  while (queue.length && pages.length < MAX_PAGES) {
+  while (queue.length && pages.length < MAX_PAGES && Date.now() - t0 < BUDGET_MS * 0.5) {
     const url = queue.shift()!; if (seen.has(url)) continue; seen.add(url);
     const got = await getText(url, PAGE_BYTES); if (!got) continue;
     pages.push({ url: got.url, html: got.text, file: fileFor(url, start, used) });
@@ -146,7 +159,7 @@ export async function cloneDemo(ref: Ref): Promise<{ files: DraftFile[]; pages: 
   const cssPairs: Pair[] = []; const jsPairs: Pair[] = [];
   let cssN = 0;
   for (const item of [...cssRefs.values()].slice(0, MAX_CSS)) {
-    if (!item.abs.startsWith(origin)) continue;
+    if (!mayFetch(item.abs, origin) || late()) continue;
     const got = await getText(item.abs, CSS_BYTES); if (!got) continue;
     const file = `css/style${cssN++ ? "-" + cssN : ""}.css`;
     cssFiles.push({ path: file, url: got.url, text: got.text });
@@ -166,12 +179,12 @@ export async function cloneDemo(ref: Ref): Promise<{ files: DraftFile[]; pages: 
 
   // 3) Pictures, icons and fonts from every page and stylesheet, downloaded once and shared by all pages.
   const assets = new Map<string, RefItem>();
-  const collect = (map: Map<string, RefItem>) => { for (const [k, v] of map) { if (k.startsWith(origin)) assets.set(k, v); } };
+  const collect = (map: Map<string, RefItem>) => { for (const [k, v] of map) { if (mayFetch(k, origin)) assets.set(k, v); } };
   for (const p of pages) collect(assetRefs(p.html, p.url));
   for (const c of cssFiles) collect(assetRefs(c.text, c.url));
   const spent = { n: 0 }; const assetPairs: Pair[] = []; let n = 0;
   for (const item of assets.values()) {
-    if (n >= MAX_ASSETS) break;
+    if (n >= MAX_ASSETS || late()) break;
     const r = await downloadAsset(item, ++n, spent); if (!r) continue;
     files.push(r.file); assetPairs.push(...r.pairs);
   }
@@ -186,7 +199,8 @@ export async function cloneDemo(ref: Ref): Promise<{ files: DraftFile[]; pages: 
   }
   const pairs = [...cssPairs, ...jsPairs, ...assetPairs, ...pagePairs];
   for (const p of pages) files.push({ path: p.file, content: rewrite(p.html, pairs) });
-  for (const c of cssFiles) files.push({ path: c.path, content: rewrite(rewrite(c.text, assetPairs), pairs) });
+  // A stylesheet lives in css/, so its pictures and fonts are named relative to ITS folder ("../images/3.png"), once; a second pass with the site-root names would undo that.
+  for (const c of cssFiles) { const here = (p: Pair): Pair => [p[0], relativeFrom(c.path, p[1])]; files.push({ path: c.path, content: rewrite(c.text, [...cssPairs.map(here), ...assetPairs.map(here)]) }); }
   // CSS variable overrides from the copied site can point at its old host; drop the address, keep the declaration harmless.
   return { files, pages: pages.length, assets: n, url: startUrl };
 }

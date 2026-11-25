@@ -3,6 +3,7 @@ import type { AnyNode, Element } from "domhandler";
 import type { DraftFile } from "@/db/schema";
 import { htmlPages, resolveLink } from "./pagemanager";
 import { imageSlots } from "./draftassets";
+import { missingFiles } from "./clonerepair";
 
 /* The full check ("probe") of a draft: facts counted from its own files, no AI and no tokens. It answers the questions a client asks before publishing:
    does every page have its basics, do all links work, does it work on a phone, is it alive (animation), and is anything left over from a template.
@@ -27,12 +28,8 @@ export function probeSite(files: DraftFile[]): Check[] {
   add("title", "Pages", noTitle.length ? "fail" : "ok", "Page titles", noTitle.length ? `Missing on ${list(noTitle)}. Add one in Pages > Details.` : "Every page has a title.");
   const noDesc = docs.filter(({ f }) => !/<meta[^>]+name=["']description["'][^>]+content=["'][^"']{20,}/i.test(f.content)).map(({ f }) => f.path);
   add("desc", "Pages", noDesc.length ? "warn" : "ok", "Descriptions for search results", noDesc.length ? `Missing or very short on ${list(noDesc)}. Add them in Pages > Details.` : "Every page has a description.");
-  const lost = new Set<string>();
-  for (const { f, doc } of docs) {
-    for (const l of all(doc.children, "link")) { if (/stylesheet/i.test(l.attribs.rel ?? "") && l.attribs.href && !/^(https?:|\/\/|data:)/i.test(l.attribs.href)) { const t = resolveLink(f.path, l.attribs.href, have); if (t && !have.has(t)) lost.add(t); } }
-    for (const sc of all(doc.children, "script")) { if (sc.attribs.src && !/^(https?:|\/\/|data:)/i.test(sc.attribs.src)) { const t = resolveLink(f.path, sc.attribs.src, have); if (t && !have.has(t)) lost.add(t); } }
-  }
-  add("files", "Pages", lost.size ? "fail" : "ok", "Styles and scripts the pages need", lost.size ? `${lost.size} file(s) are missing (${list([...lost], 3)}), so the pages look broken. ${"Use “Repair this copy”."}` : "Every style and script file the pages use is present.");
+  const lost = new Set(missingFiles(files));
+  add("files", "Pages", lost.size ? "fail" : "ok", "Styles, scripts and pictures the pages need", lost.size ? `${lost.size} file(s) are missing (${list([...lost], 3)}), so the pages look broken or have empty picture spots.` : "Every style, script and picture the pages use is present.");
   const noLang = docs.filter(({ f }) => !/<html[^>]+lang=/i.test(f.content)).map(({ f }) => f.path);
   add("lang", "Pages", noLang.length ? "warn" : "ok", "Page language", noLang.length ? `No language set on ${list(noLang)}.` : "The language is set on every page.");
 
