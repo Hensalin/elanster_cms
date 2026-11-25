@@ -154,6 +154,13 @@ const SPACER: ElementType = {
   variants: [["s1", "Small", 32], ["s2", "Medium", 72], ["s3", "Large", 128]].map(([id, name, h]) => ({ id: id as string, name: name as string, description: `${h}px of empty space.`, render: (): Rendered => ({ html: `<div aria-hidden="true" style="height:${h}px;background:${bg}"></div>`, files: [] }) })),
 };
 
+/** The embed address for a pasted link from any of the supported services (to change a video or player that is already on the page), or null. */
+export function embedSrc(raw: string): string | null {
+  const u = parse(raw); if (!u) return null;
+  for (const e of Object.values(EMBED)) { const s = e.to(u); if (s) return s; }
+  return null;
+}
+
 export const ELEMENT_LIBRARY: ElementType[] = [
   BUTTON, PICTURE,
   embedType("youtube", "Paste the video's address from the browser."), embedType("vimeo", "Paste the video's address."),

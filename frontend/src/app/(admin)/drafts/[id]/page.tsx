@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, RefreshCw, Trash2 } from "lucide-react";
 import { api, useToast } from "@/components/ui";
-import { Preview, type DFile, type EditMsg } from "@/components/DraftPreview";
+import { Preview, type DFile, type EditMsg, type PreviewHandle, type Selection } from "@/components/DraftPreview";
+import { DraftInspector } from "@/components/DraftInspector";
 import { useSections } from "@/components/useSections";
 import { DraftTextEditor, type DraftFields } from "@/components/DraftTextEditor";
 import { AddSection } from "@/components/AddSection";
@@ -12,6 +13,9 @@ import { useClickEdit } from "@/components/DraftClickEdit";
 import { DraftHistory } from "@/components/DraftHistory";
 import { DraftImages } from "@/components/DraftImages";
 import { DraftStyles } from "@/components/DraftStyles";
+
+/** One click: the AI audits the page against the anti-AI-look rules (labels over headings, icon-circle grids, stat strips, invented logos, filler words, brackets) and fixes them. */
+const LESS_AI = "Review the whole website as a strict human editor and remove everything that makes it look or read as AI-made: labels or pills above headings, identical icon-in-circle feature grids, strips of big numbers or words over small labels, invented logos, emoji or typed glyphs used as icons, gradient text, nested cards, fade-in on every section, filler words (welcome to, journey, elevate, seamless, vibrant, passionate), invented facts, quotes or statistics, square brackets or placeholder text, and links to #. Keep the real content and the layout; vary the rhythm between sections; make every heading name a real thing and every button a verb plus what the visitor gets.";
 
 type Q = { key: string; label: string; type: "text" | "textarea" | "color" | "list"; default: string; required: boolean; help: string };
 type Draft = { id: string; name: string; kind: "template" | "ai"; source: { template?: string; answers?: Record<string, string>; brief?: any }; files: DFile[]; websiteId: string | null; textFields?: DraftFields };
@@ -28,7 +32,21 @@ export default function DraftPage() {
   const secs = useSections(id, page, d?.files);
   const [addAfter, setAddAfter] = useState<number | null>(null);
   const clickEdit = click.onEdit;
-  const onPreviewEdit = useCallback((m: EditMsg) => { if (m.type === "addAfter") setAddAfter(m.index); else clickEdit(m); }, [clickEdit]);
+  const [sel, setSel] = useState<Selection | null>(null);
+  const [tab, setTab] = useState<"edit" | "page" | "history">("edit");
+  const [stylesRun, setStylesRun] = useState<{ index: number; nonce: number } | null>(null);
+  const prev = useRef<PreviewHandle>(null);
+  // What the preview reports: a click selects (the right-hand panel then shows only what fits it), a double-click edit saves text, the + bar opens the add picker.
+  const onPreviewEdit = useCallback((m: EditMsg) => {
+    if (m.type === "addAfter") setAddAfter(m.index);
+    else if (m.type === "select") { setSel(m); setTab("edit"); }
+    else if (m.type === "deselect") setSel(null);
+    else clickEdit(m);
+  }, [clickEdit]);
+  const clearSel = useCallback(() => { setSel(null); prev.current?.post({ elClear: true }); }, []);
+  const goPage = (p: string) => { setSel(null); setPage(p); };
+  // A change that moves or removes parts of the page makes the old selection point at the wrong thing, so the panel lets go of it.
+  const onApplied = useCallback((files: DFile[], textFields: DraftFields) => onClickSaved(files, textFields), [onClickSaved]);
 
   const reload = async () => { const x: Draft = await api(`/api/v1/admin/drafts/${id}`); setD(x); return x; };
   useEffect(() => { (async () => { try {
@@ -55,8 +73,8 @@ export default function DraftPage() {
     {busy && <div className="card" role="status" style={{ marginBottom: 14 }}><b>{busy}</b><div className="skel" aria-busy="true" style={{ marginTop: 10 }}><div /></div></div>}
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 350px", gap: 18, alignItems: "start" }}>
       <div>
-        {d.kind === "ai" && <p className="mut" style={{ margin: "0 0 8px", fontSize: 13 }}><b>Click to edit:</b> click any text in the preview and type (Enter saves, Esc cancels). Click a picture or icon to replace it. No AI is used, so changes are instant.</p>}
-        <Preview files={d.files} page={page} setPage={setPage} editable={d.kind === "ai"} onEdit={onPreviewEdit} sections={secs} />
+        {d.kind === "ai" && <p className="mut" style={{ margin: "0 0 8px", fontSize: 13 }}><b>Click anything</b> on the page to change it in the panel on the right. Double-click text to type in the page. Hover the line between two sections to add one. Changes are instant and free; the AI is used only when you press an AI button.</p>}
+        <Preview ref={prev} files={d.files} page={page} setPage={goPage} editable={d.kind === "ai"} onEdit={onPreviewEdit} sections={secs} highlight={sel ? { path: sel.path, tags: sel.tags } : null} />
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {d.kind === "template" ? <div className="card"><h2 style={{ marginTop: 0 }}>Customise <small className="mut" style={{ fontWeight: 400 }}>{saved}</small></h2>
@@ -67,14 +85,27 @@ export default function DraftPage() {
               : <input id={"q-" + q.key} type="text" value={ans[q.key] ?? q.default} onChange={(e) => change({ answers: { ...ans, [q.key]: e.target.value } })} />}
             {q.type === "list" && <small>One item per line.</small>}</div>))}
           {!qs.length && <p className="mut">This design has no questions. Change the text after publishing, in the page editor.</p>}</div>
-        : <><DraftHistory draftId={id} files={d.files} onMoved={onClickSaved} />
-          <DraftStyles draftId={id} files={d.files} page={page} secs={secs} onApplied={onClickSaved} />
-          <div className="card"><h2 style={{ marginTop: 0 }}>Ask AI to change something bigger</h2>
-          <div className="field"><textarea rows={4} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="Make the hero bigger, use a darker blue, add a pricing section…" aria-label="What should change?" /></div>
-          <button className="btn" disabled={!!busy || feedback.trim().length < 3} onClick={applyChange}><RefreshCw size={14} /> Apply change</button></div>
-          <DraftImages draftId={id} files={d.files} onDone={onClickSaved} />
-          {d.textFields && <DraftTextEditor draftId={id} textFields={d.textFields} activePath={page} onSaved={(files, textFields) => setD((x) => (x ? { ...x, files, textFields } : x))} />}
-          <AddSection draftId={id} activePath={page} files={d.files} sections={secs} onAdded={onClickSaved} /></>}
+        : <>
+          {stylesRun && <DraftStyles key={stylesRun.nonce} draftId={id} files={d.files} page={page} secs={secs} onApplied={(f, t) => { onApplied(f, t); clearSel(); }} autoRun={stylesRun.index} />}
+          <div role="tablist" aria-label="Editor panel" style={{ display: "flex", gap: 6 }}>
+            {([["edit", "Edit"], ["page", "Page"], ["history", "History"]] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={"btn sm" + (tab === k ? " dark" : "")} onClick={() => setTab(k)}>{l}{k === "edit" && sel ? " •" : ""}</button>)}
+          </div>
+          {tab === "edit" && <DraftInspector key={sel ? `${page}:${sel.kind}:${sel.path.join(".")}` : "none"} draftId={id} files={d.files} page={page} pages={d.files.filter((f) => /\.html?$/i.test(f.path)).map((f) => f.path)} sel={sel} secs={secs}
+            reference={(d.source as { reference?: { name: string; creator?: string | null; url: string } }).reference ?? null} onApplied={(f, t) => { onApplied(f, t); }}
+            onNear={(mode) => prev.current?.post({ elSelect: mode })} actions={{ saveText: click.saveText, chooseImage: click.chooseImage, editVector: click.editVector }}
+            onStyles={(index) => setStylesRun({ index, nonce: Date.now() })} onAdd={(index) => setAddAfter(index)} onClear={clearSel} />}
+          {tab === "page" && <>
+            <div className="card"><h2 style={{ marginTop: 0 }}>Ask the AI to change the whole page</h2>
+              <p className="mut" style={{ marginTop: -6, fontSize: 13 }}>For a change to one part, click that part instead: it is quicker and uses fewer AI credits.</p>
+              <div className="field"><textarea rows={4} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="Make the hero bigger, use a darker blue, add a pricing section…" aria-label="What should change?" /></div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button className="btn" disabled={!!busy || feedback.trim().length < 3} onClick={applyChange}><RefreshCw size={14} /> Apply change</button>
+                <button className="btn" disabled={!!busy} title="Checks the whole website against the anti-AI-look rules and fixes what it finds" onClick={() => setFeedback(LESS_AI)}>Make it look less AI-made</button></div></div>
+            <DraftStyles draftId={id} files={d.files} page={page} secs={secs} onApplied={onClickSaved} />
+            <AddSection draftId={id} activePath={page} files={d.files} sections={secs} onAdded={onClickSaved} />
+            <DraftImages draftId={id} files={d.files} onDone={onClickSaved} />
+            {d.textFields && <DraftTextEditor draftId={id} textFields={d.textFields} activePath={page} onSaved={(files, textFields) => setD((x) => (x ? { ...x, files, textFields } : x))} />}</>}
+          {tab === "history" && <DraftHistory draftId={id} files={d.files} onMoved={(f, t) => { onClickSaved(f, t); clearSel(); }} />}</>}
         {d.websiteId ? <div className="card"><h2 style={{ marginTop: 0 }}>Published</h2><p className="mut">This draft is already a website.</p><Link className="btn dark" href="/websites">Open Websites</Link></div>
         : <form className="card" onSubmit={(e) => { e.preventDefault(); publish(); }}><h2 style={{ marginTop: 0 }}>Last step: publish</h2>
           <p className="mut" style={{ marginTop: -4 }}>Connect an empty GitHub repository. The files are saved there and the website joins your CMS.</p>
@@ -85,5 +116,5 @@ export default function DraftPage() {
         {err && <p className="err-text" role="alert">{err}</p>}
         <button className="btn danger" onClick={async () => { if (!confirm(`Delete the draft “${d.name}”?`)) return; try { await api(`/api/v1/admin/drafts/${id}`, { method: "DELETE" }); router.push("/drafts"); } catch (e) { setErr((e as Error).message); } }}><Trash2 size={14} /> Delete draft</button>
       </div></div>{click.ui}
-    {addAfter !== null && <AddSection draftId={id} activePath={page} files={d.files} sections={secs} presetAfter={addAfter} onAdded={onClickSaved} onClose={() => setAddAfter(null)} />}{el}</>);
+    {addAfter !== null && <AddSection draftId={id} activePath={page} files={d.files} sections={secs} presetAfter={addAfter < 0 ? null : addAfter} onAdded={onClickSaved} onClose={() => setAddAfter(null)} />}{el}</>);
 }

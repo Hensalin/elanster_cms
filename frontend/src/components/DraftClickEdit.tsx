@@ -43,17 +43,17 @@ export function useClickEdit({ draftId, files, textFields, page, onSaved, toast 
     finally { setBusy(""); }
   }, [onSaved, toast]);
 
-  const onEdit = useCallback((m: EditMsg) => {
-    if (m.type === "text") { saveText(norm(m.before), norm(m.after)); return; }
-    if (m.type === "image") {
-      const from = assetPathFor(files, m.src);
-      if (!from) { toast("This picture is drawn by the page's code and can't be replaced by clicking.", true); return; }
-      setAiPrompt(""); setImgFrom(from);
-      if (!aiInfo) api(`/api/v1/admin/drafts/${draftId}/image-ai`).then((r) => setAiInfo({ available: !!r.available, provider: r.provider ?? null })).catch(() => setAiInfo({ available: false, provider: null }));
-      return;
-    }
-    if (m.type === "svg") { setSvgCode(""); setSvgIdx(m.index); }
-  }, [files, saveText, toast, aiInfo, draftId]);
+  /** A text edited in place in the preview (double-click) is saved here; clicks only select, and the right-hand panel opens the dialogs below. */
+  const onEdit = useCallback((m: EditMsg) => { if (m.type === "text") saveText(norm(m.before), norm(m.after)); }, [saveText]);
+
+  /** Opens the upload / make-with-AI dialog for the picture a clicked <img> or background shows. */
+  const chooseImage = useCallback((src: string) => {
+    const from = assetPathFor(files, src);
+    if (!from) { toast("This picture is drawn by the page's code and can't be replaced from here.", true); return; }
+    setAiPrompt(""); setImgFrom(from);
+    if (!aiInfo) api(`/api/v1/admin/drafts/${draftId}/image-ai`).then((r) => setAiInfo({ available: !!r.available, provider: r.provider ?? null })).catch(() => setAiInfo({ available: false, provider: null }));
+  }, [files, toast, aiInfo, draftId]);
+  const editVector = useCallback((index: number) => { setSvgCode(""); setSvgIdx(index); }, []);
 
   const onPickImage = async (list: FileList | null) => {
     const f = list?.[0]; const from = imgFrom;
@@ -112,5 +112,5 @@ export function useClickEdit({ draftId, files, textFields, page, onSaved, toast 
     </div>}
   </>);
 
-  return { onEdit, ui };
+  return { onEdit, saveText, chooseImage, editVector, ui };
 }

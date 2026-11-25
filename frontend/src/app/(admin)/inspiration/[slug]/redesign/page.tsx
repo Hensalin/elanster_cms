@@ -73,6 +73,7 @@ const DEFAULT_F = {
   purpose: "", name: "", about: "", audience: "", services: "", tone: "Professional", mode: "Light", goals: [] as string[],
   existing: "", color: "#2563eb", color2: "", pages: ["Home", "About", "Services", "Contact"], features: [] as string[], extra: "",
   phone: "", email: "", whatsapp: "", address: "", social: "", language: "English", fidelity: "close", imageStyle: "reference",
+  pains: "", different: "", limits: "",   // the fact sheet the copy is built from (aibrief.ts)
 };
 type Saved = { f: typeof DEFAULT_F; qs: Question[] | null; qa: Record<string, string>; step: number; furthest: number };
 // Everything typed autosaves here (never the logo/photos — those are often too large for localStorage's quota, and
@@ -98,7 +99,8 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   useEffect(() => {
     if (loadedFrom.current === slug) return; loadedFrom.current = slug;
     const saved = loadSaved(slug);
-    if (saved) { setF(saved.f); setQs(saved.qs); setQa(saved.qa); setStep(saved.step); setFurthest(saved.furthest); setRestored(true); }
+    // Answers saved before the newest fields existed still load (the missing ones start empty).
+    if (saved) { setF({ ...DEFAULT_F, ...saved.f }); setQs(saved.qs); setQa(saved.qa); setStep(saved.step); setFurthest(saved.furthest); setRestored(true); }
   }, [slug]);
   // Autosave text answers (debounced) whenever they change, skipping the very first render so restoring doesn't re-save itself.
   const firstSave = useRef(true);
@@ -121,16 +123,19 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const askQuestions = async () => { setQErr(""); setQBusy(true);
     try { const r = await api(`/api/v1/admin/inspiration/${slug}/questions`, { method: "POST", body: { purpose: f.purpose, name: f.name, about: f.about, audience: f.audience, services: f.services, tone: f.tone, existing: f.existing } });
       setQs(r.questions); setQa({}); } catch (x) { setQErr((x as Error).message); } finally { setQBusy(false); } };
-  const go = async (e: React.FormEvent) => { e.preventDefault(); if (!ok) { next(); return; } setErr(""); setBusy(true);
+  // Making the website uses AI (1 to 3 minutes). It starts only from the "Create my website" button on the last step; Enter in a field
+  // or any other form submit just moves to the next step (see `go` below).
+  const create = async () => { if (step !== STEPS.length - 1 || !ok || busy) return; setErr(""); setBusy(true);
     try {
       const qaNotes = (qs ?? []).map((q) => qa[q.key]?.trim()).map((a, i) => a && `${(qs as Question[])[i].question} ${a}`).filter(Boolean).join("\n");
       const d = await api(`/api/v1/admin/inspiration/${slug}/build`, { method: "POST", body: {
         brief: { name: f.name, kind: f.purpose, about: f.about, audience: f.audience, services: f.services, tone: f.tone, mode: f.mode, goals: f.goals,
-          color: f.color, pages: f.pages, features: f.features, notes: [qaNotes, f.extra].filter(Boolean).join("\n").slice(0, 1200), phone: f.phone, email: f.email, whatsapp: f.whatsapp, address: f.address,
+          color: f.color, pages: f.pages, features: f.features, notes: [qaNotes, f.extra].filter(Boolean).join("\n").slice(0, 1200), pains: (f.pains ?? "").slice(0, 1200), different: (f.different ?? "").slice(0, 600), limits: (f.limits ?? "").slice(0, 400), phone: f.phone, email: f.email, whatsapp: f.whatsapp, address: f.address,
           social: f.social, language: f.language, inspiration: `Reference: ${ref?.name}`, fidelity: f.fidelity || "close", imageStyle: f.imageStyle || "reference" },
         existing: f.existing, colors: f.color2 ? [f.color2] : [], logo: logo ?? undefined, images: imgs } });
       clearSaved(slug); toast("Draft created"); router.push(`/drafts/${d.id}`);
     } catch (x) { setErr((x as Error).message); setBusy(false); } };
+  const go = (e: React.FormEvent) => { e.preventDefault(); if (step < STEPS.length - 1) next(); };
   const pick = async (files: FileList | null, one: boolean) => { try { const a = await Promise.all(Array.from(files ?? []).slice(0, one ? 1 : 6).map(readFile)); if (one) setLogo(a[0] ?? null); else setImgs((p) => [...p, ...a].slice(0, 6)); } catch (x) { toast((x as Error).message, true); } };
   const startOver = () => { clearSaved(slug); setF(DEFAULT_F); setQs(null); setQa({}); setStep(0); setFurthest(0); setTouched({}); setLogo(null); setImgs([]); setRestored(false); };
   const last = step === STEPS.length - 1;
@@ -144,7 +149,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
       <button type="button" className="btn sm" onClick={startOver}>Start over instead</button></div>}
     {busy && <div className="card" role="status" style={{ margin: "14px 0", maxWidth: 680 }}><b>The AI is designing your website. This takes 1 to 3 minutes. Please keep this page open.</b><div className="skel" aria-busy="true" style={{ marginTop: 10 }}><div /><div /></div></div>}
     <div className="redesign-wrap" style={{ display: "grid", gridTemplateColumns: "minmax(0,680px) minmax(240px,300px)", gap: 24, alignItems: "start" }}>
-    <form onSubmit={go}>
+    <form onSubmit={go} onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); if (step < STEPS.length - 1) next(); } }}>
       <Stepper step={step} furthest={furthest} onJump={goTo} />
       <div className="card">
         <p className="mut" style={{ display: "flex", alignItems: "flex-start", gap: 7, marginTop: 0, fontSize: 13 }}><CircleHelp size={15} style={{ flexShrink: 0, marginTop: 1 }} /> {STEPS[step].help}</p>
@@ -184,6 +189,13 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
         </>}
 
         {step === 2 && <>
+          <div className="field"><label htmlFor="r-pn">What worries someone before their first visit? <span className="mut">(one per line, with your answer if you have one)</span></label>
+            <textarea id="r-pn" rows={4} value={f.pains ?? ""} onChange={(e) => set("pains", e.target.value)} maxLength={1200} placeholder={"Will I understand the service? Both Tamil and English are used.\nWhat about my children? There is a Sunday room for ages 3 to 10."} />
+            <small className="mut">The writing is built from real facts like these. The more you give, the less the website reads like AI.</small></div>
+          <div className="field"><label htmlFor="r-df">What is true about you that is not true of other churches? <span className="mut">(optional)</span></label>
+            <textarea id="r-df" rows={2} value={f.different ?? ""} onChange={(e) => set("different", e.target.value)} maxLength={600} placeholder="Services in Tamil and English side by side" /></div>
+          <div className="field"><label htmlFor="r-lm">What are you not, or what do you not do? <span className="mut">(optional)</span></label>
+            <textarea id="r-lm" rows={2} value={f.limits ?? ""} onChange={(e) => set("limits", e.target.value)} maxLength={400} placeholder="No parking lot; street parking only" /></div>
           <div className="field"><label htmlFor="r-e">Existing website content <span className="mut">(paste your current text, optional)</span></label><textarea id="r-e" rows={5} value={f.existing} onChange={(e) => set("existing", e.target.value)} /></div>
           <div className="field"><label htmlFor="r-l">Logo <span className="mut">(PNG, JPG or WebP, up to 2.4 MB)</span></label><input id="r-l" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => pick(e.target.files, true)} />{logo && <small>Selected: {logo.name}</small>}</div>
           <div className="field"><label htmlFor="r-i">Your own images <span className="mut">(up to 6)</span></label><input id="r-i" type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => pick(e.target.files, false)} />{imgs.length > 0 && <small>{imgs.length} selected: {imgs.map((i) => i.name).join(", ")}</small>}
@@ -211,7 +223,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
         {err && <p className="err-text" role="alert">{err}</p>}
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 20, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
           <button type="button" className="btn" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}><ArrowLeft size={14} /> Back</button>
-          {last ? <button className="btn dark" disabled={!ok || busy}><Sparkles size={15} /> {busy ? "Building…" : "Create my website"}</button>
+          {last ? <button type="button" className="btn dark" disabled={!ok || busy} onClick={create}><Sparkles size={15} /> {busy ? "Building…" : "Create my website"}</button>
             : <button type="button" className="btn dark" disabled={!stepReady[step]} onClick={next}>Next <ArrowRight size={14} /></button>}
         </div>
       </div>

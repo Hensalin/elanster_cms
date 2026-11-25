@@ -282,3 +282,23 @@ Run `npm run db:update` in `backend/` once first: it adds `site_drafts.history_s
   http(s), mailto, tel or inside the site.
 - **Not built**: Framer's right-hand style inspector (link, size, stack/grid layout, gap, padding, effects); the Icons, Shaders, Forms,
   Interactive and Creative groups; dropping an element inside a section at an exact spot (blocks are added between sections).
+
+## 8. Progress 2026-11-25 (evening): skills prompt, reference detection, one editor panel
+
+- **Skills prompt** (`backend/src/lib/skills.ts`, used by `masterprompt.ts`): the system prompt of the single generation call now carries every skill area, in order:
+  design (Anthropic frontend-design, Impeccable), reference clone, anti-AI-slop (Impeccable "refuse" list, 56 UNSLOP rules, taste-skill), craft and Vercel
+  interface rules, responsive, text/copy (taste-skill copy layer: bans, tells, buttons, headings, voice), visitor pain points, self-review. About 5,000 tokens;
+  it never changes between requests, so Claude's prompt cache is used (`ai.ts`, `cache_control`). Edit a layer in `skills.ts` to change what every site follows.
+  UNSLOP is CC-BY-4.0 and is credited inside the prompt; check the other repositories' licences before redistributing their text.
+- **Why sites still looked AI-made** (found while checking): the old brief forced a generic page plan into every home page (trust-strip, testimonials,
+  services-overview), handed the AI generic system font stacks and a palette derived from one colour, and told it to write [bracket] placeholders. All three
+  removed. The AI now gets a fact sheet instead (what it is, visitors' worries with answers, what is true here, limits, offer, notes).
+- **Reference detection** (`lib/refdesign.ts`): reads the reference's live demo page and up to four stylesheets and reports real fonts, colours (by use),
+  colour variables, h1/h2/body sizes, corner radii, container widths and section structure (structure only, never words). No AI tokens; cached 6 hours.
+- **Wizard**: three new optional questions (visitor worries, what is true here, what you are not); Enter never starts generation, only "Create my website".
+- **Editor panel** (`DraftInspector.tsx`, `drafts/[id]/element`): one click selects (coloured box) and the panel shows only what fits: text (words, link, colour, size,
+  weight, alignment), picture (upload or AI, library of the site's pictures), icon (replace, recolour), video (address), block/section (background, corners, ask the
+  AI about just this section, 4 styles, move up/down, delete, add after). Tabs: Edit, Page, History. Added blocks use the site's own colour variables (`lib/sitetokens.ts`).
+- **Tested end to end** in a browser with the real screens against an in-memory stand-in for the backend (same library code): select, colour, size, link (and a refused
+  `javascript:` link), library picture, move + undo, add social links after a section, 4 styles, AI on one section, delete + undo, words, icon colour, video address,
+  select parent / whole section. The AI itself and live reference sites were not exercised (a stand-in AI and a local fake page were used).

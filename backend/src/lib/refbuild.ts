@@ -4,6 +4,7 @@ import { generateSite, SYSTEM } from "./aisite";
 import { buildMasterPrompt, MASTER_SYSTEM } from "./masterprompt";
 import { referenceBlock, type Analysis } from "./inspiration";
 import { findStockPhotos } from "./stockphotos";
+import { detectReferenceDesign } from "./refdesign";
 import type { Ref } from "./framerrefs";
 import type { DraftFile } from "@/db/schema";
 
@@ -37,8 +38,10 @@ export async function buildFromReference(d: z.infer<typeof buildBody>, ref: Ref,
   }
   const brief = { ...d.brief, inspiration: d.brief.inspiration || `Reference: ${ref.name}` };
   // One master prompt, one AI call (masterprompt.ts). The older PROMPT.md path is kept in legacyPrompt() for comparison.
+  // The reference's real fonts, colours, sizes, radii, widths and section structure, read from its live demo page (no AI, no tokens).
+  const refFacts = await detectReferenceDesign(ref).catch(() => "");
   const md = buildMasterPrompt({
-    brief, design: buildDesign(brief), ref, analysis, colors: d.colors, existing: d.existing,
+    brief, design: buildDesign(brief), ref, analysis, refFacts, colors: d.colors, existing: d.existing,
     assetNotes: notes.map((n) => n.replace(/^- /, "").replace(/`/g, "")), hasOwnPhotos: d.images.length > 0, hasStockPhotos: !!stockNote,
   });
   const files = await generateSite(md, undefined, MASTER_SYSTEM);

@@ -245,3 +245,57 @@ export function recheckVariant(v: { html: string; css: string; scope: string }):
   if (scopeCss(v.css, v.scope) !== v.css) return "style rules are not scoped";
   return null;
 }
+
+/* ---- single-section actions from the editor's right-hand panel ---- */
+type Res = { ok: true; files: DraftFile[] } | { ok: false; error: string };
+const pageOf = (files: DraftFile[], page: string) => files.find((f) => f.path === page && !f.b64);
+const swapPage = (files: DraftFile[], page: string, content: string) => files.map((f) => (f.path === page && !f.b64 ? { ...f, content } : f));
+
+/** Moves a section one place up or down, swapping it with its neighbour (only when the two sit directly next to each other). */
+export function moveSection(files: DraftFile[], page: string, index: number, dir: "up" | "down"): Res {
+  const f = pageOf(files, page); if (!f) return { ok: false, error: "That page was not found." };
+  const secs = listSections(f.content); const a = secs[dir === "up" ? index - 1 : index], b = secs[dir === "up" ? index : index + 1];
+  if (!a || !b) return { ok: false, error: dir === "up" ? "It is already first." : "It is already last." };
+  const between = f.content.slice(a.end, b.start);
+  if (between.trim() !== "") return { ok: false, error: "These two parts are not next to each other in the page, so they cannot be swapped." };
+  if (a.kind === "footer" || b.kind === "footer") return { ok: false, error: "The footer stays at the bottom." };
+  const A = f.content.slice(a.start, a.end), B = f.content.slice(b.start, b.end);
+  return { ok: true, files: swapPage(files, page, f.content.slice(0, a.start) + B + between + A + f.content.slice(b.end)) };
+}
+
+/** Removes a section from the page (History can bring it back). */
+export function deleteSection(files: DraftFile[], page: string, index: number): Res {
+  const f = pageOf(files, page); if (!f) return { ok: false, error: "That page was not found." };
+  const s = listSections(f.content)[index]; if (!s) return { ok: false, error: "That part of the page was not found. Click it again." };
+  const before = f.content.slice(0, s.start).replace(/[ \t]*$/, ""), after = f.content.slice(s.end).replace(/^[ \t]*\r?\n/, "");
+  return { ok: true, files: swapPage(files, page, before + after) };
+}
+
+export const INSTRUCT_SYSTEM = `You change ONE section of a finished website exactly as the client asks, and nothing else.
+${DESIGN_RULES}
+Section rules: change only what was asked; keep every other word, link, image path and form field. Output ONE root element with the same tag as the current section. No <script>, <style>, <link>, inline event handlers or external URLs. Use the site's CSS variables (var(--name)) for colour, font and radius. In the CSS, every selector starts with the given class.
+Reply in exactly this format and nothing else:
+=== B ===
+<html>
+=== CSS ===
+<css>
+=== END ===`;
+
+/** The AI changes one section as asked (one AI call, only that section is sent). Returns the new section and its scoped CSS, ready for applyVariant(). */
+export async function instructSection(o: { files: DraftFile[]; page: string; section: SectionInfo; instruction: string; brand?: string; tone?: string }): Promise<{ variant: Variant; original: string }> {
+  const html = o.files.find((f) => f.path === o.page)!.content; const original = html.slice(o.section.start, o.section.end);
+  const scope = newScope("B"); const id = original.match(/^<[a-z0-9]+[^>]*?\sid=["']([^"']+)["']/i)?.[1] ?? "";
+  const prompt = `${o.brand ? `Brand: ${o.brand}.${o.tone ? ` Voice: ${o.tone}.` : ""}\n` : ""}Site CSS variables and base: ${styleContext(o.files, o.page) || "(none found)"}
+Class for the root element and for every CSS selector: .${scope}
+Section kind: ${o.section.kind}, on ${o.page}.
+Current section:
+${original.length > 9000 ? original.slice(0, 9000) + "\n<!-- …cut -->" : original}
+
+The client asks: ${o.instruction.replace(/\s+/g, " ").trim().slice(0, 500)}`;
+  const { text: reply, truncated } = await askAI({ system: INSTRUCT_SYSTEM, maxTokens: 8000, timeoutMs: 120_000, messages: [{ role: "user", content: prompt }] });
+  const v = parseVariants(reply)[0];
+  if (!v) throw new Error(truncated ? "The AI ran out of room for this section." : "The AI did not return a usable change. Try again, or say it differently.");
+  const bad = checkHtml(v.html); if (bad) throw new Error(`The AI's change could not be used (${bad}). Try again.`);
+  const h = tagRoot(v.html, scope, id), css = scopeCss(v.css, scope);
+  return { variant: { key: "B", name: "As asked", html: h, css: css || `.${scope}{}`, scope, kept: Math.round(keptShare(original, h) * 100) }, original };
+}

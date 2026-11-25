@@ -20,6 +20,10 @@ export const briefSchema = z.object({
   phone: s(60), email: s(120), address: s(200), whatsapp: s(40), social: s(300),
   language: z.string().max(30).default("English"),
   notes: s(1200),
+  // The fact sheet (masterprompt.ts / skills.ts, copy and pain-point skills): what the copy is built from instead of invention.
+  pains: s(1200),      // what worries a first-time visitor, one per line, with the church's answer where it has one
+  different: s(600),   // what is true here and not elsewhere
+  limits: s(400),      // what the church is not, or does not do
   // Reference redesign only (masterprompt.ts): how closely to follow the reference, and which image style to use.
   fidelity: z.enum(["close", "inspired", "loose"]).default("close"),
   imageStyle: z.enum(["reference", "photos", "illustrations"]).default("reference"),

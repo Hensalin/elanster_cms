@@ -54,7 +54,8 @@ async function askAnthropic(system: string, messages: AIMessage[], maxTokens: nu
   try {
     res = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5", max_tokens: maxTokens, system, messages }) });
+      // The system prompt is the same on every request (skills.ts), so it is cached: later requests read it at a fraction of the price.
+      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5", max_tokens: maxTokens, system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages }) });
   } catch { throw new Error("Could not reach the AI service (or it took too long). Try again."); }
   if (!res.ok) throw statusError(res.status, "Anthropic");
   const j = (await res.json()) as { content?: { type: string; text?: string }[]; stop_reason?: string };

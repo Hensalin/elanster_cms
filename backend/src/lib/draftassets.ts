@@ -96,6 +96,24 @@ export function svgRanges(html: string): [number, number][] {
   return out;
 }
 
+/** Uses a picture that is already in the draft in place of another one, everywhere the other one is used (the picture library in the editor). */
+export function repointImage(files: DraftFile[], from: string, to: string): { ok: true; files: DraftFile[]; changed: number } | { ok: false; error: string } {
+  const target = isExternal(from) ? from : resolve("", from.replace(/^\//, ""));
+  const dest = files.find((f) => f.path === to); if (!dest || !IMG_EXT.test(to)) return { ok: false, error: "That picture is not in this website." };
+  if (target === to) return { ok: false, error: "That picture is already in use there." };
+  let changed = 0;
+  const out = files.map((f) => {
+    if (f.b64 || !TEXT.test(f.path) || f.path === target) return f;
+    const refs = imageRefs(f).filter((r) => r.target === target); if (!refs.length) return f;
+    let c = f.content;
+    for (const r of refs.reverse()) c = c.slice(0, r.start) + (r.raw.startsWith("/") ? "/" + to : relFrom(r.base, to)) + c.slice(r.end);
+    changed += refs.length; return { ...f, content: c };
+  });
+  if (!changed) return { ok: false, error: "That picture was not found in the website's files." };
+  const stillUsed = out.some((f) => !f.b64 && TEXT.test(f.path) && imageRefs(f).some((r) => r.target === target));
+  return { ok: true, files: stillUsed ? out : out.filter((f) => f.path !== target), changed };
+}
+
 export function replaceSvg(files: DraftFile[], page: string, index: number, svg: string): { ok: true; files: DraftFile[] } | { ok: false; error: string } {
   const c = cleanSvg(svg); if (!c.ok) return c;
   const f = files.find((x) => x.path === page && !x.b64); if (!f) return { ok: false, error: "That page was not found." };

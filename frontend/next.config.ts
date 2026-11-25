@@ -20,6 +20,9 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   devIndicators: false,
   poweredByHeader: false,
+  // Making a website with AI takes 1 to 3 minutes. Next.js drops a proxied /api request after 30 seconds by default, which showed
+  // "Something went wrong" while the backend (maxDuration 300) was still working. Match the backend's 5 minutes.
+  experimental: { proxyTimeout: 300_000 },
   async rewrites() { return [{ source: "/api/:path*", destination: `${BACKEND}/api/:path*` }, { source: "/preview/:path*", destination: `${BACKEND}/preview/:path*` }]; },
   async headers() { return [{ source: "/((?!api/).*)", headers: security }]; },
 };

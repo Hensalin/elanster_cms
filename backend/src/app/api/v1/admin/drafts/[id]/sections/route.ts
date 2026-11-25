@@ -7,6 +7,7 @@ import { SECTION_LIBRARY, findVariant } from "@/lib/sections";
 import { ELEMENT_LIBRARY, elementMeta, renderElement } from "@/lib/elements";
 import { insertAt, insertSection } from "@/lib/sectioninsert";
 import { listSections } from "@/lib/sectionstyles";
+import { bindTokens, siteTokens } from "@/lib/sitetokens";
 import { draftFields } from "@/lib/draftfields";
 import { commitDraft } from "@/lib/drafthistory";
 
@@ -43,6 +44,7 @@ export const PUT = admin<Ctx>(async (req, c) => {
     snippet = v.html; what = SECTION_LIBRARY.find((t) => t.key === d.type)?.label ?? "section";
   }
 
+  snippet = bindTokens(snippet, siteTokens(files, d.file));   // the block uses this site's own colour variables, not our blue fallbacks
   let html: string; let where = "";
   if (d.after !== undefined) {
     const sec = listSections(file.content)[d.after]; if (!sec) return fail("That place on the page was not found. Reload and try again.", 404);
