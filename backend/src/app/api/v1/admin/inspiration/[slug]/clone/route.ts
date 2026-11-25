@@ -12,8 +12,16 @@ import { hit } from "@/lib/ratelimit";
 
 export const maxDuration = 300;
 // Without a brief this is the plain copy (as before). With a brief, the copy is made the client's own: every text and picture is replaced (clonerewrite.ts).
-const body = z.object({ name: z.string().trim().min(2).max(80), brief: briefSchema.optional(), existing: buildBody.shape.existing, logo: buildBody.shape.logo, images: buildBody.shape.images, recolor: z.boolean().default(false) });
+const body = z.object({ name: z.string().trim().min(2).max(80), brief: briefSchema.optional(), existing: buildBody.shape.existing, logo: buildBody.shape.logo, images: buildBody.shape.images, recolor: z.boolean().default(false), own: z.object({ html: z.string().min(20).max(400_000), css: z.string().max(400_000).default("") }).optional() });
 type Ctx = { params: Promise<{ slug: string }> };
+
+/** The client's own HTML file (and stylesheet) as the site to start from, instead of a copied demo. */
+function ownSite(o: { html: string; css: string }) {
+  let html = o.html;
+  if (o.css && !/<link[^>]+href=["']css\/style\.css["']/i.test(html)) html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, '  <link rel="stylesheet" href="css/style.css">\n</head>') : `<link rel="stylesheet" href="css/style.css">\n${html}`;
+  const files = [{ path: "index.html", content: html }, ...(o.css ? [{ path: "css/style.css", content: o.css }] : [])];
+  return { files, pages: 1, assets: 0, url: "" };
+}
 
 /** Copies the reference's public demo into a draft. Every word, picture and style becomes a normal draft file,
    so the person can change it with the same click-editor used anywhere else. With a brief, the whole copy is then rewritten
@@ -24,7 +32,7 @@ export const POST = admin<Ctx>(async (req, c, user) => {
   if (d.brief && !hasAiKey()) return fail("The AI is not connected yet. Add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY to the backend settings.", 422);
   if (d.brief && await hit(`clone:${user.id}`, 6, 3_600_000)) return fail("Limit reached: 6 copies with your own content per hour. Try again later.", 429);
   try {
-    const cloned = await cloneDemo(ref);
+    const cloned = d.own ? ownSite(d.own) : await cloneDemo(ref);
     if (!cloned.files.some((f) => /\.html?$/i.test(f.path))) return fail("No pages could be copied from this demo.", 502);
     const cleaned = cleanClone(cloned.files); let files = cleaned.files; let report = null; let pagesSource: unknown = {};
     if (d.brief) { const r = await rewriteClone(files, d.brief, { existing: d.existing, logo: d.logo, images: d.images, color: d.recolor ? d.brief.color : undefined }); files = r.files; report = r.report; pagesSource = r.source; }

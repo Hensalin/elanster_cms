@@ -4,7 +4,7 @@ import { generateSite, SYSTEM } from "./aisite";
 import { buildMasterPrompt, MASTER_SYSTEM } from "./masterprompt";
 import { referenceBlock, type Analysis } from "./inspiration";
 import { findStockPhotos } from "./stockphotos";
-import { detectReferenceDesign } from "./refdesign";
+import { detectFromFiles, detectReferenceDesign } from "./refdesign";
 import type { Ref } from "./framerrefs";
 import type { DraftFile } from "@/db/schema";
 
@@ -12,6 +12,7 @@ const asset = z.object({ name: z.string().max(60), type: z.enum(["image/png", "i
 export const buildBody = z.object({
   brief: briefSchema, existing: z.string().max(8000).default(""), colors: z.array(z.string().regex(/^#[0-9a-f]{6}$/i)).max(5).default([]),
   logo: asset.optional(), images: z.array(asset).max(6).default([]),
+  look: z.object({ html: z.string().max(200_000), css: z.string().max(300_000).default("") }).optional(),   // the client's own HTML (and CSS) to take the look from
 });
 const EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as const;
 
@@ -40,7 +41,8 @@ export async function buildFromReference(d: z.infer<typeof buildBody>, ref: Ref,
   // One master prompt, one AI call (masterprompt.ts). The older PROMPT.md path is kept in legacyPrompt() for comparison.
   // The reference's real fonts, colours, sizes, radii, widths and section structure, read from its live demo page (no AI, no tokens).
   const refFacts = await detectReferenceDesign(ref).catch(() => "");
-  const md = buildMasterPrompt({
+  const lookFacts = d.look ? detectFromFiles(d.look.html, d.look.css) : "";
+  const md = buildMasterPrompt({ lookFacts,
     brief, design: buildDesign(brief), ref, analysis, refFacts, colors: d.colors, existing: d.existing,
     assetNotes: notes.map((n) => n.replace(/^- /, "").replace(/`/g, "")), hasOwnPhotos: d.images.length > 0, hasStockPhotos: !!stockNote,
   });

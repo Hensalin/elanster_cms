@@ -91,7 +91,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const [logo, setLogo] = useState<Asset | null>(null); const [imgs, setImgs] = useState<Asset[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({}); const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }));
   const [qs, setQs] = useState<Question[] | null>(null); const [qa, setQa] = useState<Record<string, string>>({}); const [qBusy, setQBusy] = useState(false); const [qErr, setQErr] = useState("");
-  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"build" | "clone">("build"); const [recolor, setRecolor] = useState(false);
+  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"build" | "clone" | "own">("build"); const [recolor, setRecolor] = useState(false); const [look, setLook] = useState<{ html: string; css: string; name: string } | null>(null);
   const [restored, setRestored] = useState(false);
   const loadedFrom = useRef<string | null>(null);
   useEffect(() => { api(`/api/v1/admin/inspiration/${slug}`).then((r: Ref) => { setRef(r); if (r.preview) setHow("clone"); }).catch((e) => toast(e.message, true)); }, [slug]); // eslint-disable-line
@@ -122,14 +122,14 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const goTo = (i: number) => { if (i <= furthest) setStep(i); };
   const next = () => { touch("purpose"); touch("name"); touch("about"); if (!stepReady[step]) return; const n = Math.min(step + 1, STEPS.length - 1); setStep(n); setFurthest((f0) => Math.max(f0, n)); setRestored(false); };
   const askQuestions = async () => { setQErr(""); setQBusy(true);
-    try { const r = await api(`/api/v1/admin/inspiration/${slug}/questions`, { method: "POST", body: { purpose: f.purpose, name: f.name, about: f.about, audience: f.audience, services: f.services, tone: f.tone, existing: f.existing } });
+    try { const r = await api(`/api/v1/admin/inspiration/${slug}/questions`, { method: "POST", body: { purpose: f.purpose, name: f.name, about: f.about, audience: f.audience, services: f.services, tone: f.tone, existing: f.existing, pages: f.pages } });
       setQs(r.questions); setQa({}); } catch (x) { setQErr((x as Error).message); } finally { setQBusy(false); } };
   // Making the website uses AI (1 to 3 minutes). It starts only from the "Create my website" button on the last step; Enter in a field
   // or any other form submit just moves to the next step (see `go` below).
   const create = async () => { if (step !== STEPS.length - 1 || !ok || busy) return; setErr(""); setBusy(true);
     try {
       const qaNotes = (qs ?? []).map((q) => qa[q.key]?.trim()).map((a, i) => a && `${(qs as Question[])[i].question} ${a}`).filter(Boolean).join("\n");
-      const d = await api(`/api/v1/admin/inspiration/${slug}/${how === "clone" ? "clone" : "build"}`, { method: "POST", body: { name: f.name.trim(), recolor: how === "clone" && recolor,
+      const d = await api(`/api/v1/admin/inspiration/${slug}/${how === "build" ? "build" : "clone"}`, { method: "POST", body: { name: f.name.trim(), recolor: how === "clone" && recolor, ...(look ? (how === "own" ? { own: { html: look.html, css: look.css } } : { look: { html: look.html, css: look.css } }) : {}),
         brief: { name: f.name, kind: f.purpose, about: f.about, audience: f.audience, services: f.services, tone: f.tone, mode: f.mode, goals: f.goals,
           color: f.color, pages: f.pages, features: f.features, notes: [qaNotes, f.extra].filter(Boolean).join("\n").slice(0, 1200), pains: (f.pains ?? "").slice(0, 1200), different: (f.different ?? "").slice(0, 600), limits: (f.limits ?? "").slice(0, 400), phone: f.phone, email: f.email, whatsapp: f.whatsapp, address: f.address,
           social: f.social, language: f.language, inspiration: `Reference: ${ref?.name}`, fidelity: f.fidelity || "close", imageStyle: f.imageStyle || "reference" },
@@ -200,6 +200,19 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
           <div className="field"><label htmlFor="r-e">Existing website content <span className="mut">(paste your current text, or load your old website&apos;s HTML file; optional)</span></label><textarea id="r-e" rows={5} value={f.existing} onChange={(e) => set("existing", e.target.value)} />
             <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6, flexWrap: "wrap" }}><label className="btn sm" style={{ cursor: "pointer" }}>Load an HTML or text file<input type="file" accept=".html,.htm,.txt,.md,text/html,text/plain" hidden onChange={async (e) => { const file = e.target.files?.[0]; e.target.value = ""; if (!file) return; try { const t = await textFromFile(file); if (!t) { toast("No readable text was found in that file", true); return; } set("existing", (f.existing ? f.existing.trim() + "\n\n" : "") + t.slice(0, 7000)); toast("Content loaded. Only its words are used, never its design or code."); } catch (x) { toast((x as Error).message, true); } }} /></label>
               <small className="mut">Only the words are read (headings, paragraphs, buttons). Scripts, styles and pictures are ignored.</small></div></div>
+          <div className="field"><label>Your own design <span className="mut">(optional: your index.html and its CSS file)</span></label>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <label className="btn sm" style={{ cursor: "pointer" }}>Load my HTML and CSS files<input type="file" multiple accept=".html,.htm,.css,text/html,text/css" hidden onChange={async (e) => {
+                const fl = Array.from(e.target.files ?? []); e.target.value = ""; if (!fl.length) return;
+                try {
+                  const h = fl.find((x) => /\.html?$/i.test(x.name)); if (!h) { toast("Choose your index.html file (you can pick its .css file together with it)", true); return; }
+                  if (fl.some((x) => x.size > 400_000)) { toast("Each file may be up to 400 KB", true); return; }
+                  const css = (await Promise.all(fl.filter((x) => /\.css$/i.test(x.name)).map((x) => x.text()))).join("\n");
+                  setLook({ html: await h.text(), css, name: h.name + (css ? " + CSS" : "") }); toast("Design file loaded");
+                } catch (x) { toast((x as Error).message, true); }
+              }} /></label>
+              {look && <span className="mk-badge">{look.name} <button type="button" onClick={() => { setLook(null); if (how === "own") setHow(ref?.preview ? "clone" : "build"); }} aria-label="Remove the design file" style={{ all: "unset", cursor: "pointer", marginLeft: 6 }}>×</button></span>}
+              <small className="mut">The AI reads its fonts, colours, spacing and section layout and follows that look. Its words and pictures are never copied.</small></div></div>
           {how === "clone" && last && <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={recolor} onChange={(e) => setRecolor(e.target.checked)} /> Use my brand colour instead of the reference&apos;s main colour</label>}
           <div className="field"><label htmlFor="r-l">Logo <span className="mut">(PNG, JPG or WebP, up to 2.4 MB)</span></label><input id="r-l" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => pick(e.target.files, true)} />{logo && <small>Selected: {logo.name}</small>}</div>
           <div className="field"><label htmlFor="r-i">Your own images <span className="mut">(up to 6)</span></label><input id="r-i" type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => pick(e.target.files, false)} />{imgs.length > 0 && <small>{imgs.length} selected: {imgs.map((i) => i.name).join(", ")}</small>}
@@ -230,11 +243,13 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
             <span><b>A new website inspired by {ref?.name ?? "this one"}</b><small className="mut" style={{ display: "block" }}>The AI designs your own site, following this one&apos;s look and structure. About 1 to 3 minutes.</small></span></label>
           <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "6px 0", cursor: ref?.preview ? "pointer" : "not-allowed", opacity: ref?.preview ? 1 : 0.5 }}><input type="radio" name="how" disabled={!ref?.preview} checked={how === "clone"} onChange={() => setHow("clone")} style={{ marginTop: 4 }} />
             <span><b>Copy this whole website, then put my content in it</b> <span className="mk-badge" style={{ marginLeft: 6 }}>Recommended</span><small className="mut" style={{ display: "block" }}>Every page and the exact layout are copied, then every text and picture is replaced with yours. It works on phones, tablets and computers. {ref?.preview ? "About 2 to 4 minutes." : "This reference has no public demo to copy."}</small></span></label>
+          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "6px 0", cursor: look ? "pointer" : "not-allowed", opacity: look ? 1 : 0.5 }}><input type="radio" name="how" disabled={!look} checked={how === "own"} onChange={() => setHow("own")} style={{ marginTop: 4 }} />
+            <span><b>Use my own HTML file as the design</b><small className="mut" style={{ display: "block" }}>{look ? "Your file is the starting point. Every text is rewritten from your form, the pictures are replaced and the pages follow your list." : "Load your HTML file above to use this."}</small></span></label>
         </fieldset>}
         {err && <p className="err-text" role="alert">{err}</p>}
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 20, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
           <button type="button" className="btn" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}><ArrowLeft size={14} /> Back</button>
-          {last ? <button type="button" className="btn dark" disabled={!ok || busy} onClick={create}><Sparkles size={15} /> {busy ? (how === "clone" ? "Copying and rewriting…" : "Building…") : how === "clone" ? "Copy it and use my content" : "Create my website"}</button>
+          {last ? <button type="button" className="btn dark" disabled={!ok || busy} onClick={create}><Sparkles size={15} /> {busy ? (how === "build" ? "Building…" : "Copying and rewriting…") : how === "clone" ? "Copy it and use my content" : how === "own" ? "Use my HTML file and my content" : "Create my website"}</button>
             : <button type="button" className="btn dark" disabled={!stepReady[step]} onClick={next}>Next <ArrowRight size={14} /></button>}
         </div>
       </div>

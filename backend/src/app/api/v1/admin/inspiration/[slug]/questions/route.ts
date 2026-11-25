@@ -7,7 +7,7 @@ import { generateQuestions } from "@/lib/aiquestions";
 const body = z.object({
   purpose: z.string().trim().min(2).max(80), name: z.string().trim().min(2).max(80), about: z.string().trim().min(10).max(1200),
   audience: z.string().trim().max(300).default(""), services: z.string().trim().max(1500).default(""), tone: z.string().trim().max(30).default(""),
-  existing: z.string().trim().max(8000).default(""),
+  existing: z.string().trim().max(8000).default(""), pages: z.array(z.string().trim().max(40)).max(14).default([]),
 });
 /** Tailored follow-up questions for this one business (not the reference) — the reference is only checked to exist, keeping this route under the redesign workflow. */
 export const POST = admin<{ params: Promise<{ slug: string }> }>(async (req, ctx) => {

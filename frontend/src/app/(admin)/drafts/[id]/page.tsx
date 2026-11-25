@@ -15,10 +15,14 @@ import { DraftImages } from "@/components/DraftImages";
 import { DraftStyles } from "@/components/DraftStyles";
 import { DraftBrandStyles } from "@/components/DraftBrandStyles";
 import { DraftPages } from "@/components/DraftPages";
+import { DraftCheck } from "@/components/DraftCheck";
 
 /** One click: the AI audits the page against the anti-AI-look rules (labels over headings, icon-circle grids, stat strips, invented logos, filler words, brackets) and fixes them. */
 const LESS_AI = "Review the whole website as a strict human editor and remove everything that makes it look or read as AI-made: labels or pills above headings, identical icon-in-circle feature grids, strips of big numbers or words over small labels, invented logos, emoji or typed glyphs used as icons, gradient text, nested cards, fade-in on every section, filler words (welcome to, journey, elevate, seamless, vibrant, passionate), invented facts, quotes or statistics, square brackets or placeholder text, and links to #. Keep the real content and the layout; vary the rhythm between sections; make every heading name a real thing and every button a verb plus what the visitor gets.";
 
+
+/** The complete polish, in the order a careful editor would do it: every skill area, the latest rules, phones, animation, and last of all a strict check that the content is really this client's. */
+const FULL_POLISH = "Run a full check and polish of the whole website, in this order, fixing everything you find while keeping the real content and the layout. (1) Apply every design skill in your instructions: typography, colour, layout and spacing, page sections, imagery and icons, accessibility, SEO and sharing details, forms and edge cases, and the anti-AI-slop and copy rules. (2) Apply the latest rules and remove anything that still looks like a template or like AI output. (3) Make it fully responsive: check 360, 390, 768, 1024 and 1440 pixels, no sideways scroll, 44px tap targets, readable type, a working mobile menu. (4) Make it ALIVE with the complete motion system: a hero load sequence, varied staggered scroll reveals (visible without JavaScript), ambient hero motion, parallax on the hero picture, counters for supplied numbers, a header that reacts to scrolling, hover and press feedback on every button and card, a sliding mobile menu, all at 60fps and with reduced motion respected; if a reference animation exists, match its kinds, timings and easing. (5) LAST, re-read the client brief and make the website really theirs: every name, place, time, number, address and claim must come from the brief (replace or remove anything invented or left over from a reference), every heading names a real thing, every button says what the visitor gets, and the pages and menu match the pages the client asked for. Do not add pictures or words that are not from the brief.";
 type Q = { key: string; label: string; type: "text" | "textarea" | "color" | "list"; default: string; required: boolean; help: string };
 type Draft = { id: string; name: string; kind: "template" | "ai"; source: { template?: string; answers?: Record<string, string>; brief?: Record<string, unknown>; clone?: { url?: string; pages?: number; assets?: number; at?: string } }; files: DFile[]; websiteId: string | null; textFields?: DraftFields };
 
@@ -102,6 +106,7 @@ export default function DraftPage() {
             onStyles={(index) => setStylesRun({ index, nonce: Date.now() })} onAdd={(index) => setAddAfter(index)} onClear={clearSel} />}
           {tab === "pages" && <DraftPages draftId={id} page={page} files={d.files} published={!!d.websiteId} onApplied={(f, t) => { onApplied(f, t); clearSel(); }} onOpen={(p) => { goPage(p); }} onRenamed={(from, to) => { if (page === from) goPage(to); }} />}
           {tab === "page" && <>
+            <DraftCheck draftId={id} files={d.files} canRebuild={!d.source.clone} onApplied={(f, t) => { onApplied(f, t); clearSel(); }} onPolishPrompt={() => setFeedback(FULL_POLISH)} />
             <div className="card"><h2 style={{ marginTop: 0 }}>Ask the AI to change the whole page</h2>
               <p className="mut" style={{ marginTop: -6, fontSize: 13 }}>For a change to one part, click that part instead: it is quicker and uses fewer AI credits.</p>
               <div className="field"><textarea rows={4} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="Make the hero bigger, use a darker blue, add a pricing section…" aria-label="What should change?" /></div>

@@ -92,6 +92,39 @@ async function planPages(files: DraftFile[], wanted: string[], notes: string[]):
 }
 const uniqueFor = (files: DraftFile[], label: string) => { const base = slugFrom(label); let s = base, n = 2; const have = new Set(files.map((f) => f.path)); while (have.has(`${s}.html`) || s === "404") s = `${base}-${n++}`; return s; };
 
+const CHECK_SYSTEM = SYSTEM.replace("You rewrite the text of a copied website so it belongs to one specific church, keeping the layout exactly as it is.", "You CHECK the text of a website that was already written for one specific church, keeping the layout exactly as it is. Change a text only when it does not fit the client's brief: a fact that is not in the brief, a name, place, number or claim that belongs to someone else, a placeholder, or a break of the writing rules below. Every text that already fits must be returned exactly as it is.");
+
+/** Rewrites (or, with mode "check", only corrects) every text of the site from the client's brief. One AI call per ~200 texts; nothing but the words changes. */
+export async function rewriteTexts(files: DraftFile[], brief: Brief, o: { existing?: string; ai?: boolean; mode?: "rewrite" | "check" } = {}): Promise<{ files: DraftFile[]; texts: number; changed: number; batches: number; notes: string[] }> {
+  const out = { files, texts: 0, changed: 0, batches: 0, notes: [] as string[] };
+  const items = rewritable(files).slice(0, 600); out.texts = items.length;
+  if (o.ai === false || !items.length) return out;
+  const BATCH = 200; const values: Record<string, string> = {}; const factText = facts(brief, o.existing ?? "");
+  for (let i = 0; i < items.length; i += BATCH) {
+    const part = items.slice(i, i + BATCH); out.batches++;
+    const user = `CLIENT BRIEF\n${factText}\n\nTEXTS TO ${o.mode === "check" ? "CHECK" : "REWRITE"} (key, page, role, current text):\n${part.map((x) => JSON.stringify({ k: x.key, page: x.page, role: x.tag, text: x.text })).join("\n")}\n\nReturn the JSON object now.`;
+    const r = await askAI({ system: o.mode === "check" ? CHECK_SYSTEM : SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 12000, timeoutMs: 200_000 });
+    const got = parseJson(r.text); const keys = new Set(part.map((x) => x.key));
+    for (const [k, v] of Object.entries(got)) if (keys.has(k) && v && v.length <= 900) values[k] = v;
+  }
+  const changed = items.filter((x) => values[x.key] && values[x.key] !== x.text);
+  if (changed.length) { const r = applyDraftEdits(files, Object.fromEntries(changed.map((x) => [x.key, values[x.key]]))); out.files = r.files; out.changed = r.changed; }
+  if (o.mode !== "check" && out.changed < items.length * 0.5) out.notes.push(`Only ${out.changed} of ${items.length} texts were rewritten. Check the pages and use the AI box on any part that still reads like the original.`);
+  return out;
+}
+
+/** Makes a copy safe for phones: a viewport tag on every page and rules that keep pictures, tables and code inside the screen. The reference's own breakpoints are kept and counted. */
+export function makeResponsive(files: DraftFile[]): { files: DraftFile[]; mediaQueries: number; notes: string[] } {
+  let cur = files; const report = { mediaQueries: 0, notes: [] as string[] };
+  const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">';
+  cur = cur.map((f) => (!f.b64 && /\.html?$/i.test(f.path) && !/<meta[^>]+name=["']viewport["']/i.test(f.content) ? { ...f, content: /<head[^>]*>/i.test(f.content) ? f.content.replace(/<head([^>]*)>/i, `<head$1>\n  ${VIEWPORT}`) : f.content } : f));
+  const css = cur.filter((f) => !f.b64 && /\.css$/i.test(f.path)); report.mediaQueries = css.reduce((n, f) => n + (f.content.match(/@media[^{]*\b(max|min)-width/gi)?.length ?? 0), 0);
+  const SAFE = "/* keeps the copied layout inside small screens */\nimg,video,iframe,svg{max-width:100%}\nimg,video{height:auto}\ntable{display:block;max-width:100%;overflow-x:auto}\npre,code{overflow-x:auto;max-width:100%}\nhtml{-webkit-text-size-adjust:100%}\n";
+  const main = css[0]; if (main && !main.content.includes("keeps the copied layout inside small screens")) cur = cur.map((f) => (f === main ? { ...f, content: main.content + (main.content.endsWith("\n") ? "" : "\n") + SAFE } : f));
+  if (css.length && !report.mediaQueries) report.notes.push("This reference has no phone-size layout rules of its own, so it may look cramped on a phone. Check the preview at a narrow width.");
+  return { files: cur, mediaQueries: report.mediaQueries, notes: report.notes };
+}
+
 export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; ai?: boolean; color?: string } = {}): Promise<{ files: DraftFile[]; report: RewriteReport; source: unknown }> {
   const report: RewriteReport = { texts: 0, changedTexts: 0, batches: 0, pictures: 0, placeholders: 0, mediaQueries: 0, notes: [] };
   let cur = files; let source: unknown = {};
@@ -100,20 +133,7 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
   if (o.ai !== false && brief.pages?.length) { const p = await planPages(cur, brief.pages, report.notes); cur = p.files; source = p.source; }
 
   // 1) text
-  const items = rewritable(cur).slice(0, 600); report.texts = items.length;
-  if (o.ai !== false && items.length) {
-    const BATCH = 200; const values: Record<string, string> = {}; const factText = facts(brief, o.existing ?? "");
-    for (let i = 0; i < items.length; i += BATCH) {
-      const part = items.slice(i, i + BATCH); report.batches++;
-      const user = `CLIENT BRIEF\n${factText}\n\nTEXTS TO REWRITE (key, role, current text):\n${part.map((x) => JSON.stringify({ k: x.key, page: x.page, role: x.tag, text: x.text })).join("\n")}\n\nReturn the JSON object now.`;
-      const r = await askAI({ system: SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 12000, timeoutMs: 200_000 });
-      const got = parseJson(r.text); const keys = new Set(part.map((x) => x.key));
-      for (const [k, v] of Object.entries(got)) if (keys.has(k) && v && v.length <= 900) values[k] = v;
-    }
-    const changed = items.filter((x) => values[x.key] && values[x.key] !== x.text);
-    if (changed.length) { const r = applyDraftEdits(cur, Object.fromEntries(changed.map((x) => [x.key, values[x.key]]))); cur = r.files; report.changedTexts = r.changed; }
-    if (report.changedTexts < items.length * 0.5) report.notes.push(`Only ${report.changedTexts} of ${items.length} texts were rewritten. Check the pages and use the AI box on any part that still reads like the original.`);
-  }
+  { const t = await rewriteTexts(cur, brief, { existing: o.existing, ai: o.ai }); cur = t.files; report.texts = t.texts; report.changedTexts = t.changed; report.batches = t.batches; report.notes.push(...t.notes); }
 
   // 2) pictures: the client's own, then free stock photos, then a plain frame of the same shape
   const slots = imageSlots(cur, { raster: true }).filter((s) => !/^(images\/)?(favicon|apple-touch)/i.test(s.path)).slice(0, 40);
@@ -142,11 +162,6 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
   }
 
   // 3) phones
-  const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">';
-  cur = cur.map((f) => (!f.b64 && /\.html?$/i.test(f.path) && !/<meta[^>]+name=["']viewport["']/i.test(f.content) ? { ...f, content: /<head[^>]*>/i.test(f.content) ? f.content.replace(/<head([^>]*)>/i, `<head$1>\n  ${VIEWPORT}`) : f.content } : f));
-  const css = cur.filter((f) => !f.b64 && /\.css$/i.test(f.path)); report.mediaQueries = css.reduce((n, f) => n + (f.content.match(/@media[^{]*\b(max|min)-width/gi)?.length ?? 0), 0);
-  const SAFE = "/* keeps the copied layout inside small screens */\nimg,video,iframe,svg{max-width:100%}\nimg,video{height:auto}\ntable{display:block;max-width:100%;overflow-x:auto}\npre,code{overflow-x:auto;max-width:100%}\nhtml{-webkit-text-size-adjust:100%}\n";
-  const main = css[0]; if (main && !main.content.includes("keeps the copied layout inside small screens")) cur = cur.map((f) => (f === main ? { ...f, content: main.content + (main.content.endsWith("\n") ? "" : "\n") + SAFE } : f));
-  if (css.length && !report.mediaQueries) report.notes.push("This reference has no phone-size layout rules of its own, so it may look cramped on a phone. Check the preview at a narrow width.");
+  { const r = makeResponsive(cur); cur = r.files; report.mediaQueries = r.mediaQueries; report.notes.push(...r.notes); }
   return { files: cur, report, source };
 }

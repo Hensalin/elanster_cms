@@ -12,7 +12,7 @@ import { SKILLS_SYSTEM } from "./skills";
 
 /** The short rule set used where a whole-site prompt would be too big (one section's three alternative styles, sectionstyles.ts). */
 export const DESIGN_RULES = `Craft: one bold idea (usually the hero), everything else quiet. 1–2 typefaces with a clear type scale; body 65–75ch; more space above headings than below; nested radii concentric; shadows with offset and soft blur; themed ::selection and focus ring; every control has hover, focus-visible and active states; vary section rhythm on purpose.
-Never, unless the reference does it: cream + serif + terracotta, or black + one neon accent; identical rounded card grids with grey shadows; a label or pill above headings; 01/02/03 on things that are not steps; one coloured or italic word in a headline; gradient text; glass/blur as decoration; a coloured bar down one side of a box; emoji or glyph icons; identical icon-in-circle feature grids; strips of big numbers; fade-in on every section; captions under images; filler words (welcome to, experience, journey, elevate, unlock, seamless, cutting-edge, passionate, world-class, vibrant, tailored).
+Never, unless the reference does it: cream + serif + terracotta, or black + one neon accent; identical rounded card grids with grey shadows; a label or pill above headings; 01/02/03 on things that are not steps; one coloured or italic word in a headline; gradient text; glass/blur as decoration; a coloured bar down one side of a box; emoji or glyph icons; identical icon-in-circle feature grids; strips of big numbers; the same fade-in on every section (motion should be varied and purposeful, never absent); captions under images; filler words (welcome to, experience, journey, elevate, unlock, seamless, cutting-edge, passionate, world-class, vibrant, tailored).
 Copy: sounds like a real person there wrote it. Specific, plain, active voice, sentence case, varied sentence length. Buttons say what happens. Never invent facts, names, numbers, quotes or reviews.
 Quality floor: responsive 360–1440px with no horizontal scroll; header/nav/main/footer landmarks; one h1; skip link; alt text; labelled inputs with correct types; text contrast ≥ 4.5:1; prefers-reduced-motion respected; all content visible without JavaScript.`;
 
@@ -40,6 +40,7 @@ export type MasterInput = {
   ref?: Ref | null;
   analysis?: Analysis | null;
   refFacts?: string;           // detected from the reference's live page (refdesign.ts)
+  lookFacts?: string;          // detected from the client's own HTML file (refdesign.ts detectFromFiles)
   assetNotes?: string[];       // "images/logo.png: logo" lines (files that already exist)
   hasOwnPhotos?: boolean;
   hasStockPhotos?: boolean;
@@ -79,6 +80,10 @@ export function buildMasterPrompt(m: MasterInput): string {
   out += `Pages: ${pages}. Choose each page's sections from the reference's structure and the fact sheet. Do not add a trust strip, stat strip, testimonials, ratings or partner logos unless the fact sheet supplies real ones.\n`;
   if (m.assetNotes?.length) out += `Assets (exact paths):\n${m.assetNotes.join("\n")}\n`;
   out += `Images: ${imageRule}\n`;
+  if (m.lookFacts) out += `
+THE CLIENT'S OWN LOOK (they supplied an HTML file; this is the design to follow, even over the reference where they differ; take no words or pictures from it):
+${m.lookFacts}
+`;
   if (m.ref) {
     out += `\nREFERENCE: "${m.ref.name}"${m.ref.creator ? ` by ${m.ref.creator}` : ""} (${m.ref.url}). ${FIDELITY[fidelity]}\n`;
     if (m.refFacts) out += `${m.refFacts}\n`;
