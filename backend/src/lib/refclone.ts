@@ -10,8 +10,8 @@ import type { DraftFile } from "@/db/schema";
 
 export const UA = "ElansterCMS-Clone/1.0 (copies a public demo into an editable draft)";
 const MAX_PAGES = 12;
-const MAX_CSS = 8;
-const MAX_SCRIPTS = 8;
+const MAX_CSS = 24;
+const MAX_SCRIPTS = 40;
 const MAX_ASSETS = 60;
 const PAGE_BYTES = 4_000_000;
 const CSS_BYTES = 800_000;
