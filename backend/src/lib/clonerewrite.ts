@@ -7,6 +7,7 @@ import { applyDraftEdits, draftFields } from "./draftfields";
 import { imageSlots, replaceImage } from "./draftassets";
 import { findStockPhotos } from "./stockphotos";
 import { readThemeVars, setThemeVars } from "./theme";
+import { deletePage, duplicatePage, homePath, listPages, relabelMenu, reorderPages, setMenu, setStatus, slugFrom, slugOf, updatePage } from "./pagemanager";
 
 /* "Copy the whole website, then make it mine": a reference's demo has been copied into a draft (refclone.ts); this swaps its content for the client's.
    - Every piece of text goes to the AI in a few batches (one call per ~200 texts, the fixed instructions are cached) and comes back as new words for the
@@ -57,9 +58,46 @@ export function rewritable(files: DraftFile[]): { key: string; tag: string; text
 const tint = (w: number, h: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#e7e4de"/></svg>`;
 const typeOf = (p: string): Upload["type"] => (/\.png$/i.test(p) ? "image/png" : /\.webp$/i.test(p) ? "image/webp" : "image/jpeg");
 
-export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; ai?: boolean; color?: string } = {}): Promise<{ files: DraftFile[]; report: RewriteReport }> {
+// The pages of the copy follow the client's pages: each page the client wants is built on the reference page that suits it best (its layout and styles stay as copied),
+// reference pages nobody needs are removed, and the menu and page order follow the client's list. Pictures are never touched here.
+const PLAN_SYSTEM = `You match a client's wanted pages to the pages of a copied website. Reply with ONE JSON object and nothing else: {"pages":[{"name":"<client's page name>","from":"<file of the copied page whose layout suits it best>"}]}.
+Rules: the first entry is the client's home page and uses the copied home page. Every wanted page gets exactly one entry, in the client's order. Two wanted pages may share the same "from" file when no other page fits. Prefer a page whose title or heading names the same thing; otherwise choose an inner page with a simple layout over the home page. Use only files from the list.`;
+async function planPages(files: DraftFile[], wanted: string[], notes: string[]): Promise<{ files: DraftFile[]; source: unknown }> {
+  let cur = files; let src: unknown = {};
+  const list = listPages(cur, src); const home = homePath(cur); const names = [...new Set(wanted.map((w) => w.trim()).filter(Boolean))].slice(0, 12);
+  if (!names.length || list.length < 1) return { files: cur, source: src };
+  const user = `WANTED PAGES (in order): ${names.join(", ")}\n\nCOPIED PAGES:\n${list.map((p) => JSON.stringify({ file: p.path, title: p.title, heading: p.h1, sections: p.sections, inMenu: p.inNav })).join("\n")}\n\nReturn the JSON now.`;
+  let plan: { name: string; from: string }[] = [];
+  try {
+    const r = await askAI({ system: PLAN_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 2000, timeoutMs: 60_000 });
+    const j = JSON.parse(r.text.slice(r.text.indexOf("{"), r.text.lastIndexOf("}") + 1)) as { pages?: { name?: unknown; from?: unknown }[] };
+    plan = (j.pages ?? []).filter((x): x is { name: string; from: string } => typeof x.name === "string" && typeof x.from === "string" && list.some((p) => p.path === x.from)).slice(0, 12);
+  } catch { notes.push("The pages could not be matched to yours automatically, so the reference's own pages were kept. Use the Pages tab to add, rename or remove pages."); return { files: cur, source: src }; }
+  if (!plan.length) return { files: cur, source: src };
+  plan[0] = { name: plan[0].name, from: home };
+  const used = new Set<string>(); const order: string[] = []; const known = new Set(list.map((p) => p.path));
+  for (let i = 0; i < plan.length; i++) {
+    const { name, from } = plan[i]; const label = name.trim().slice(0, 40); if (label.length < 2) continue;
+    if (i === 0) { used.add(home); order.push(home); cur = relabelMenu(cur, home, label); continue; }
+    let path = from;
+    if (used.has(from)) { const d = duplicatePage(cur, src, from); if (!d.ok) continue; cur = d.files; src = d.source; path = d.path!; const s = setStatus(cur, src, path, "published"); if (s.ok) src = s.source; const m = setMenu(cur, src, path, true, label); if (m.ok) cur = m.files; }
+    used.add(path); known.add(path);
+    const u = updatePage(cur, src, { path, title: label, slug: slugFrom(label) === slugOf(path) ? undefined : uniqueFor(cur, label), navLabel: label });
+    if (u.ok) { cur = u.files; src = u.source; path = u.path ?? path; } order.push(path);
+  }
+  for (const p of listPages(cur, src)) if (!p.home && !order.includes(p.path) && !used.has(p.path)) { const d = deletePage(cur, src, p.path, "home"); if (d.ok) { cur = d.files; src = d.source; } }
+  const ro = reorderPages(cur, src, order); if (ro.ok) { cur = ro.files; src = ro.source; }
+  notes.push(`Pages: ${order.length} page(s) built on the reference's layouts to match your list.`);
+  return { files: cur, source: src };
+}
+const uniqueFor = (files: DraftFile[], label: string) => { const base = slugFrom(label); let s = base, n = 2; const have = new Set(files.map((f) => f.path)); while (have.has(`${s}.html`) || s === "404") s = `${base}-${n++}`; return s; };
+
+export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; ai?: boolean; color?: string } = {}): Promise<{ files: DraftFile[]; report: RewriteReport; source: unknown }> {
   const report: RewriteReport = { texts: 0, changedTexts: 0, batches: 0, pictures: 0, placeholders: 0, mediaQueries: 0, notes: [] };
-  let cur = files;
+  let cur = files; let source: unknown = {};
+
+  // 0) pages: the copy gets the client's pages
+  if (o.ai !== false && brief.pages?.length) { const p = await planPages(cur, brief.pages, report.notes); cur = p.files; source = p.source; }
 
   // 1) text
   const items = rewritable(cur).slice(0, 600); report.texts = items.length;
@@ -110,5 +148,5 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
   const SAFE = "/* keeps the copied layout inside small screens */\nimg,video,iframe,svg{max-width:100%}\nimg,video{height:auto}\ntable{display:block;max-width:100%;overflow-x:auto}\npre,code{overflow-x:auto;max-width:100%}\nhtml{-webkit-text-size-adjust:100%}\n";
   const main = css[0]; if (main && !main.content.includes("keeps the copied layout inside small screens")) cur = cur.map((f) => (f === main ? { ...f, content: main.content + (main.content.endsWith("\n") ? "" : "\n") + SAFE } : f));
   if (css.length && !report.mediaQueries) report.notes.push("This reference has no phone-size layout rules of its own, so it may look cramped on a phone. Check the preview at a narrow width.");
-  return { files: cur, report };
+  return { files: cur, report, source };
 }
