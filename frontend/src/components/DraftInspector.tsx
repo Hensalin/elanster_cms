@@ -7,6 +7,7 @@ import { api } from "@/components/ui";
 import { assetPathFor, dataUrl, type DFile, type Selection } from "@/components/DraftPreview";
 import type { DraftFields } from "@/components/DraftTextEditor";
 import type { PageSection } from "@/components/useSections";
+import { parseHex } from "@/components/colour";
 
 type Applied = (files: DFile[], textFields: DraftFields) => void;
 export type InspectorActions = { saveText: (before: string, after: string) => void; chooseImage: (src: string) => void; editVector: (index: number) => void };
@@ -21,6 +22,23 @@ function Row({ label, children, hint }: { label: string; children: React.ReactNo
   return (<div style={{ display: "grid", gridTemplateColumns: "88px minmax(0,1fr)", gap: 8, alignItems: "center", margin: "8px 0" }}>
     <span style={{ fontSize: 13, color: "var(--muted)" }}>{label}</span><div style={{ minWidth: 0 }}>{children}{hint && <small className="mut" style={{ display: "block", marginTop: 3 }}>{hint}</small>}</div></div>);
 }
+/** A colour: the swatch picker plus a box to type the hex code (#e8692a, e8692a or #e62). Typing applies on Enter or when you click away; the swatch applies after a short pause. */
+function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (hex: string, typed: boolean) => void }) {
+  const [draft, setDraft] = useState<string | null>(null); const [bad, setBad] = useState(false);
+  const shown = draft ?? hex6(value);
+  const commit = () => {
+    if (draft === null) return; const h = parseHex(draft);
+    if (!h) { setBad(true); return; }
+    setBad(false); setDraft(null); if (h !== hex6(value)) onChange(h, true);
+  };
+  return (<span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    <input type="color" aria-label={`${label}, colour picker`} value={hex6(value)} onChange={(e) => { setDraft(null); setBad(false); onChange(e.target.value, false); }} style={{ width: 44, height: 34, padding: 2, flex: "none" }} />
+    <input type="text" aria-label={`${label}, hex code`} aria-invalid={bad} value={shown} onChange={(e) => { setDraft(e.target.value); setBad(false); }} onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } else if (e.key === "Escape") { setDraft(null); setBad(false); } }}
+      maxLength={7} spellCheck={false} autoComplete="off" placeholder="#e8692a" style={{ width: 92, fontFamily: "ui-monospace, Consolas, monospace", fontSize: 13, borderColor: bad ? "#c0392b" : undefined }} />
+    {bad && <small role="alert" style={{ color: "#c0392b" }}>Use a hex code like #e8692a</small>}
+  </span>);
+}
 const Head = ({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) => <h3 style={{ margin: "16px 0 4px", fontSize: 14, display: "flex", alignItems: "center", gap: 6 }}>{icon}{children}</h3>;
 
 /** The right-hand "Edit" panel. Click anything in the preview and only the options that fit it appear here: text (edit it, change its link, colour, size, weight,
@@ -34,7 +52,7 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
 }) {
   const [busy, setBusy] = useState(""); const [err, setErr] = useState(""); const [ok, setOk] = useState("");
   const [text, setText] = useState(sel?.text ?? ""); const [href, setHref] = useState(sel?.link?.href ?? ""); const [video, setVideo] = useState("");
-  const [ask, setAsk] = useState(""); const [st, setSt] = useState(sel?.style);
+  const [ask, setAsk] = useState(""); const [st, setSt] = useState(sel?.style); const [icon, setIcon] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
@@ -97,7 +115,6 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
     </>}
 
     {sel.kind === "image" && <>
-      <Head icon={<Palette size={14} />}>Picture</Head>
       {curPath && files.find((f) => f.path === curPath) && <img src={dataUrl(files.find((f) => f.path === curPath)!)} alt="" style={{ maxWidth: "100%", maxHeight: 130, borderRadius: 8, border: "1px solid var(--line)", display: "block", margin: "6px 0" }} />}
       <button type="button" className="btn dark sm" onClick={() => sel.src && actions.chooseImage(sel.src)}>Upload a new picture or make one with AI</button>
       {curPath && library.length > 0 && <>
@@ -111,22 +128,22 @@ export function DraftInspector({ draftId, files, page, pages, sel, secs, referen
     </>}
 
     {sel.kind === "svg" && <>
-      <Head icon={<Palette size={14} />}>Icon or drawing</Head>
       <button type="button" className="btn dark sm" onClick={() => sel.index !== undefined && actions.editVector(sel.index)}>Replace it with another drawing</button>
-      <Row label="Colour" hint="Changes every colour inside this drawing."><input type="color" aria-label="Icon colour" defaultValue={hex6(st?.color ?? "")} onChange={(e) => { if (sel.index === undefined) return; const color = e.target.value; if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => call({ op: "svgcolor", page, index: sel.index, color }, "Recolouring…", "Colour changed"), 500); }} style={{ width: 54, height: 34, padding: 2 }} /></Row>
+      <Row label="Colour" hint="Changes every colour inside this drawing."><ColorField label="Icon colour" value={icon ?? sel.iconColor ?? st?.color ?? ""} onChange={(color, typed) => {
+        if (sel.index === undefined) return; setIcon(color); if (timer.current) clearTimeout(timer.current);
+        const go = () => call({ op: "svgcolor", page, index: sel.index, color }, "Recolouring…", "Colour changed"); if (typed) go(); else timer.current = setTimeout(go, 500); }} /></Row>
     </>}
 
     {sel.kind === "video" && <>
-      <Head icon={<Palette size={14} />}>Video or player</Head>
       <input type="url" value={video} onChange={(e) => setVideo(e.target.value)} placeholder="Paste a new YouTube, Vimeo, Spotify… address" aria-label="New video address" autoComplete="off" spellCheck={false} style={{ width: "100%" }} />
       <button type="button" className="btn dark sm" style={{ marginTop: 8 }} disabled={!video.trim() || !!busy} onClick={() => call({ op: "video", page, path: sel.path, tags: sel.tags, url: video.trim() }, "Changing video…", "Video changed")}>Change video</button>
     </>}
 
     {(showColor || sel.kind === "image") && <>
       <Head icon={<Palette size={14} />}>Look</Head>
-      {showColor && <Row label="Colour"><input type="color" aria-label="Text colour" value={hex6(st?.color ?? "")} onChange={(e) => style({ color: e.target.value }, 500)} style={{ width: 54, height: 34, padding: 2 }} /></Row>}
-      {sel.kind === "block" && <Row label="Background"><span style={{ display: "flex", gap: 8, alignItems: "center" }}>
-        <input type="color" aria-label="Background colour" value={hex6(st?.background ?? "")} onChange={(e) => style({ background: e.target.value }, 500)} style={{ width: 54, height: 34, padding: 2 }} />
+      {showColor && <Row label="Colour"><ColorField label="Text colour" value={st?.color ?? ""} onChange={(c, typed) => style({ color: c }, typed ? 0 : 500)} /></Row>}
+      {sel.kind === "block" && <Row label="Background"><span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <ColorField label="Background colour" value={st?.background ?? ""} onChange={(c, typed) => style({ background: c }, typed ? 0 : 500)} />
         <button type="button" className="btn sm" onClick={() => style({ background: "transparent" })}>None</button></span></Row>}
       {sel.kind === "text" && <>
         <Row label="Size"><select aria-label="Text size" value={st?.fontSize ?? ""} onChange={(e) => style({ fontSize: e.target.value })} style={{ width: "100%" }}>{sizes.map((s) => <option key={s} value={s}>{s}</option>)}</select></Row>

@@ -53,7 +53,8 @@ function info(el,kind,extra){var cs=getComputedStyle(el),pt=pathOf(el),sec=el.cl
 var o={type:"select",kind:kind,tag:el.tagName.toLowerCase(),path:pt.path,tags:pt.tags,style:{color:hex(cs.color),background:hex(cs.backgroundColor),fontSize:cs.fontSize,fontWeight:cs.fontWeight,textAlign:al==="start"?"left":al==="end"?"right":al,borderRadius:cs.borderTopLeftRadius},sec:sec?{index:+sec.getAttribute("data-el-sec"),kind:sec.getAttribute("data-el-kind")||""}:null,link:null};
 if(a&&document.body.contains(a)){var ap=pathOf(a);o.link={href:a.getAttribute("href")||"",path:ap.path,tags:ap.tags}}
 for(var k in extra)o[k]=extra[k];return o}
-function choose(p){if(hov){hov.classList.remove("el-hover");hov=null}selEl=p.el;box(p.el);var x={};if(p.k==="text")x.text=txt(p.el);else if(p.k==="image"||p.k==="video")x.src=p.src;else if(p.k==="svg")x.index=+p.el.getAttribute("data-el-svg");post(info(p.el,p.k==="block"?"block":p.k,x))}
+function iconColor(el){var all=[el].concat([].slice.call(el.querySelectorAll("*")));for(var i=0;i<all.length;i++){var cs=getComputedStyle(all[i]),s=cs.stroke,f=cs.fill;if(s&&s!=="none"&&hex(s))return hex(s);if(all[i]!==el&&f&&f!=="none"&&hex(f))return hex(f)}return hex(getComputedStyle(el).color)}
+function choose(p){if(hov){hov.classList.remove("el-hover");hov=null}selEl=p.el;box(p.el);var x={};if(p.k==="text")x.text=txt(p.el);else if(p.k==="image"||p.k==="video")x.src=p.src;else if(p.k==="svg"){x.index=+p.el.getAttribute("data-el-svg");x.iconColor=iconColor(p.el)}post(info(p.el,p.k==="block"?"block":p.k,x))}
 function clear(){selEl=null;box(null)}
 document.addEventListener("mouseover",function(e){if(ed)return;var p=pick(e.target),el=p&&p.el;if(hov&&hov!==el)hov.classList.remove("el-hover");if(el&&el!==selEl){el.classList.add("el-hover");hov=el}},true);
 function startEdit(el){ed=el;before=txt(ed);beforeHTML=ed.innerHTML;ed.classList.remove("el-hover");ed.classList.add("el-editing");bx.style.display="none";ed.setAttribute("contenteditable","true");ed.focus()}
@@ -118,7 +119,7 @@ export function srcDoc(files: DFile[], page: string, opts: { editable?: boolean;
 export type SelStyle = { color: string; background: string; fontSize: string; fontWeight: string; textAlign: string; borderRadius: string };
 /** What the editor script reports when something in the preview is clicked. */
 export type Selection = { type: "select"; kind: "text" | "image" | "svg" | "video" | "block"; tag: string; path: number[]; tags: string[]; style: SelStyle;
-  sec: { index: number; kind: string } | null; link: { href: string; path: number[]; tags: string[] } | null; text?: string; src?: string; index?: number };
+  sec: { index: number; kind: string } | null; link: { href: string; path: number[]; tags: string[] } | null; text?: string; src?: string; index?: number; iconColor?: string };
 export type EditMsg = { type: "text"; before: string; after: string; tag: string } | Selection | { type: "deselect" } | { type: "addAfter"; index: number };
 export type PreviewHandle = { post: (msg: Record<string, unknown>) => void };
 
