@@ -94,7 +94,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"build" | "clone">("build"); const [recolor, setRecolor] = useState(false);
   const [restored, setRestored] = useState(false);
   const loadedFrom = useRef<string | null>(null);
-  useEffect(() => { api(`/api/v1/admin/inspiration/${slug}`).then(setRef).catch((e) => toast(e.message, true)); }, [slug]); // eslint-disable-line
+  useEffect(() => { api(`/api/v1/admin/inspiration/${slug}`).then((r: Ref) => { setRef(r); if (r.preview) setHow("clone"); }).catch((e) => toast(e.message, true)); }, [slug]); // eslint-disable-line
   // Restore once per slug, before the first autosave would otherwise overwrite it with the blank starting state.
   useEffect(() => {
     if (loadedFrom.current === slug) return; loadedFrom.current = slug;
@@ -229,7 +229,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
           <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "6px 0", cursor: "pointer" }}><input type="radio" name="how" checked={how === "build"} onChange={() => setHow("build")} style={{ marginTop: 4 }} />
             <span><b>A new website inspired by {ref?.name ?? "this one"}</b><small className="mut" style={{ display: "block" }}>The AI designs your own site, following this one&apos;s look and structure. About 1 to 3 minutes.</small></span></label>
           <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "6px 0", cursor: ref?.preview ? "pointer" : "not-allowed", opacity: ref?.preview ? 1 : 0.5 }}><input type="radio" name="how" disabled={!ref?.preview} checked={how === "clone"} onChange={() => setHow("clone")} style={{ marginTop: 4 }} />
-            <span><b>Copy this whole website, then put my content in it</b><small className="mut" style={{ display: "block" }}>Every page and the exact layout are copied, then every text and picture is replaced with yours. It works on phones, tablets and computers. {ref?.preview ? "About 2 to 4 minutes." : "This reference has no public demo to copy."}</small></span></label>
+            <span><b>Copy this whole website, then put my content in it</b> <span className="mk-badge" style={{ marginLeft: 6 }}>Recommended</span><small className="mut" style={{ display: "block" }}>Every page and the exact layout are copied, then every text and picture is replaced with yours. It works on phones, tablets and computers. {ref?.preview ? "About 2 to 4 minutes." : "This reference has no public demo to copy."}</small></span></label>
         </fieldset>}
         {err && <p className="err-text" role="alert">{err}</p>}
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 20, borderTop: "1px solid var(--line)", paddingTop: 16 }}>

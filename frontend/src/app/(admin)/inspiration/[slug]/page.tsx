@@ -6,7 +6,6 @@ import { api, useToast } from "@/components/ui";
 import { srcName, type Analysis, type Ref } from "@/lib/gallery";
 import { LivePreview } from "@/components/inspiration/LivePreview";
 import { FullPreview } from "@/components/inspiration/FullPreview";
-import { CloneSite } from "@/components/inspiration/CloneSite";
 import "../../templates/market.css";
 
 const LABELS: [keyof Analysis, string][] = [["overview", "Overview"], ["layout", "Layout observations"], ["hero", "Hero structure"], ["navigation", "Navigation"], ["typography", "Typography observations"], ["colour", "Colour observations"],
@@ -37,7 +36,6 @@ export default function Reference({ params }: { params: Promise<{ slug: string }
             {!r.aiReady && <p className="err-text">The AI is not connected yet. Add ANTHROPIC_API_KEY to the backend settings.</p>}</div>}
       </div>
       <aside className="mk-buy">
-        <CloneSite slug={r.slug} name={r.name} hasDemo={!!r.preview} />
         <Link className="btn" href={`/inspiration/${r.slug}/redesign`}><Sparkles size={15} /> Use as Design Reference</Link>
         {r.preview && <a className="btn" href={r.preview} target="_blank" rel="noopener noreferrer">Open live demo ↗</a>}
         <button className="btn" onClick={() => setFull(true)}><Maximize2 size={15} /> Full screen preview</button>

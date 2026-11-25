@@ -4,7 +4,6 @@ import Link from "next/link";
 import { ExternalLink, Monitor, Smartphone, Sparkles, Tablet, X } from "lucide-react";
 import { api } from "@/components/ui";
 import { srcName, type Ref } from "@/lib/gallery";
-import { CloneSite } from "./CloneSite";
 
 const W = { desktop: "100%", tablet: "820px", mobile: "390px" } as const;
 
@@ -23,7 +22,6 @@ export function FullPreview({ r, onClose }: { r: Ref; onClose: () => void }) {
       <div style={{ minWidth: 0 }}><b>{r.name}</b> <small className="mut">{r.creator ? `by ${r.creator} · ` : ""}{srcName(r)}{r.categoryLabels.length ? ` · ${r.categoryLabels.join(", ")}` : ""}</small></div>
       <span style={{ flex: 1 }} />
       {([["desktop", Monitor], ["tablet", Tablet], ["mobile", Smartphone]] as const).map(([d, I]) => <button key={d} className={"btn sm" + (dev === d ? " dark" : "")} aria-pressed={dev === d} onClick={() => setDev(d)} aria-label={d}><I size={14} /></button>)}
-      <CloneSite slug={r.slug} name={r.name} hasDemo={!!r.preview} />
       <Link className="btn sm dark" href={`/inspiration/${r.slug}/redesign`}><Sparkles size={14} /> Use as Design Reference</Link>
       {r.preview && <a className="btn sm" href={r.preview} target="_blank" rel="noopener noreferrer" title="Open the creator's live demo in a new tab"><ExternalLink size={14} /> Live demo</a>}
       <a className="btn sm" href={r.url} target="_blank" rel="noopener noreferrer" title="Open the original listing in a new tab"><ExternalLink size={14} /> Listing</a>
