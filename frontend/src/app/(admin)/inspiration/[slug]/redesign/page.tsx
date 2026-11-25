@@ -91,7 +91,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const [logo, setLogo] = useState<Asset | null>(null); const [imgs, setImgs] = useState<Asset[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({}); const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }));
   const [qs, setQs] = useState<Question[] | null>(null); const [qa, setQa] = useState<Record<string, string>>({}); const [qBusy, setQBusy] = useState(false); const [qErr, setQErr] = useState("");
-  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"build" | "clone">("build"); const [demoUrl, setDemoUrl] = useState(""); const [oldSite, setOldSite] = useState(""); const [reading, setReading] = useState(false); const [readSummary, setReadSummary] = useState("");
+  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"build" | "clone">("build"); const [demoUrl, setDemoUrl] = useState(""); const [stepText, setStepText] = useState(""); const [oldSite, setOldSite] = useState(""); const [reading, setReading] = useState(false); const [readSummary, setReadSummary] = useState("");
   const [restored, setRestored] = useState(false);
   const loadedFrom = useRef<string | null>(null);
   useEffect(() => { api(`/api/v1/admin/inspiration/${slug}`).then((r: Ref) => { setRef(r); if (r.preview) setHow("clone"); }).catch((e) => toast(e.message, true)); }, [slug]); // eslint-disable-line
@@ -134,7 +134,18 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
           color: f.color, pages: f.pages, features: f.features, notes: [qaNotes, f.extra].filter(Boolean).join("\n").slice(0, 1200), pains: (f.pains ?? "").slice(0, 1200), different: (f.different ?? "").slice(0, 600), limits: (f.limits ?? "").slice(0, 400), phone: f.phone, email: f.email, whatsapp: f.whatsapp, address: f.address,
           social: f.social, language: f.language, inspiration: `Reference: ${ref?.name}`, fidelity: f.fidelity || "close", imageStyle: f.imageStyle || "reference" },
         existing: f.existing, colors: f.color2 ? [f.color2] : [], logo: logo ?? undefined, images: imgs } });
-      clearSaved(slug); toast("Draft created"); router.push(`/drafts/${d.id}`);
+      let id: string = d.id;
+      if (d.job) {   // the copy runs in the background; ask how it is going until it is done
+        for (let waited = 0; ; waited += 3) {
+          await new Promise((r) => setTimeout(r, 3000));
+          const j = await api(`/api/v1/admin/inspiration/${slug}/clone?job=${d.job}`);
+          setStepText(j.step ?? "");
+          if (j.state === "error") throw new Error(j.error || "The copy failed.");
+          if (j.state === "done") { id = j.draftId; break; }
+          if (waited > 1500) throw new Error("This is taking much longer than expected. Check the Drafts list in a few minutes.");
+        }
+      }
+      clearSaved(slug); toast("Draft created"); router.push(`/drafts/${id}`);
     } catch (x) { setErr((x as Error).message); setBusy(false); } };
   const go = (e: React.FormEvent) => { e.preventDefault(); if (step < STEPS.length - 1) next(); };
   const pick = async (files: FileList | null, one: boolean) => { try { const a = await Promise.all(Array.from(files ?? []).slice(0, one ? 1 : 6).map(readFile)); if (one) setLogo(a[0] ?? null); else setImgs((p) => [...p, ...a].slice(0, 6)); } catch (x) { toast((x as Error).message, true); } };
@@ -248,10 +259,11 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
             <small className="mut" style={{ display: "block", marginTop: 6 }}>ThemeForest hides the real website behind a security check that only a person in a browser can pass, so the CMS cannot read it for you. Three steps, once per template: <b>1.</b> press the button below, <b>2.</b> on that page press the small <b>×</b> (&ldquo;Remove frame&rdquo;) at the top right, <b>3.</b> copy the address of the website that is shown and paste it above. It is remembered for this template.</small>
             {ref?.preview && <a className="btn sm" href={ref.preview} target="_blank" rel="noopener noreferrer" style={{ marginTop: 8 }}>Open the live preview in a new tab</a>}</div>}
         {last && how === "clone" && /(full_screen_preview|screenfull|preview\/iframe)/i.test(ref?.preview ?? "") && !/^https:\/\/\S+\.\S+/.test(demoUrl.trim()) && <p role="status" style={{ margin: "10px 0 0", fontSize: 13, color: "#b45309" }}>The button is waiting for the template&apos;s live demo address (the box above). Paste it and the button turns on.</p>}
+        {busy && stepText && <p role="status" aria-live="polite" style={{ margin: "12px 0 0", fontSize: 13.5 }}><Loader2 size={14} style={{ verticalAlign: -2, marginRight: 6 }} className="spin" />{stepText}</p>}
         {err && <p className="err-text" role="alert">{err}</p>}
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 20, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
           <button type="button" className="btn" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}><ArrowLeft size={14} /> Back</button>
-          {last ? <button type="button" className="btn dark" disabled={!ok || busy || (how === "clone" && /(full_screen_preview|screenfull|preview\/iframe)/i.test(ref?.preview ?? "") && !/^https:\/\/\S+\.\S+/.test(demoUrl.trim()))} onClick={create}><Sparkles size={15} /> {busy ? (how === "build" ? "Building…" : "Copying and rewriting…") : how === "clone" ? "Copy it and use my content" : "Create my website"}</button>
+          {last ? <button type="button" className="btn dark" disabled={!ok || busy || (how === "clone" && /(full_screen_preview|screenfull|preview\/iframe)/i.test(ref?.preview ?? "") && !/^https:\/\/\S+\.\S+/.test(demoUrl.trim()))} onClick={create}><Sparkles size={15} /> {busy ? (how === "build" ? "Building…" : "Working…") : how === "clone" ? "Copy it and use my content" : "Create my website"}</button>
             : <button type="button" className="btn dark" disabled={!stepReady[step]} onClick={next}>Next <ArrowRight size={14} /></button>}
         </div>
       </div>

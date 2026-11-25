@@ -34,14 +34,18 @@ export async function repairFiles(files: DraftFile[], base: string): Promise<{ f
   for (let round = 0; round < 3; round++) {
     const need = missingFiles(cur).slice(0, 60); if (!need.length) break;
     let got = 0;
-    for (const path of need) {
+    for (let i = 0; i < need.length; i += 8) {
       if (bytes > 30_000_000) break;
-      let r; try { r = await fetchPublic(new URL(path, base).toString(), { maxBytes: 3_000_000, timeoutMs: 15_000, headers: { "user-agent": UA, accept: "*/*" } }); } catch { continue; }
-      if (!r.ok || /^text\/html/i.test(r.headers.get("content-type") ?? "")) continue;   // a "not found" page is not the file
-      bytes += r.buf.length;
-      if (BIN.test(path) && !/\.svg$/i.test(path)) { if (/\.(png|jpe?g|gif|webp|avif|ico)$/i.test(path) && !sniffImage(r.buf)) continue; cur = [...cur, { path, content: r.buf.toString("base64"), b64: true }]; }
-      else cur = [...cur, { path, content: r.text() }];
-      added.push(path); got++;
+      const results = await Promise.all(need.slice(i, i + 8).map(async (path) => {
+        try { const r = await fetchPublic(new URL(path, base).toString(), { maxBytes: 3_000_000, timeoutMs: 12_000, headers: { "user-agent": UA, accept: "*/*" } }); return { path, r }; } catch { return { path, r: null }; }
+      }));
+      for (const { path, r } of results) {
+        if (!r || !r.ok || /^text\/html/i.test(r.headers.get("content-type") ?? "")) continue;   // a "not found" page is not the file
+        bytes += r.buf.length;
+        if (BIN.test(path) && !/\.svg$/i.test(path)) { if (/\.(png|jpe?g|gif|webp|avif|ico)$/i.test(path) && !sniffImage(r.buf)) continue; cur = [...cur, { path, content: r.buf.toString("base64"), b64: true }]; }
+        else cur = [...cur, { path, content: r.text() }];
+        added.push(path); got++;
+      }
     }
     if (!got) break;
   }

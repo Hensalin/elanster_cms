@@ -177,7 +177,8 @@ export async function rewriteTexts(files: DraftFile[], brief: Brief, o: { existi
     for (const [k, v] of Object.entries(got)) if (keys.has(k) && v && v.length <= 900) { values[k] = v; hit++; }
     if (hit < part.length * 0.5 && part.length > 8 && depth < 2) { const mid = Math.ceil(part.length / 2); const rest = part.filter((x) => !values[x.key]); const half = Math.ceil(rest.length / 2); await ask(rest.slice(0, half), depth + 1); await ask(rest.slice(half), depth + 1); void mid; }
   };
-  for (let i = 0; i < items.length; i += BATCH) await ask(items.slice(i, i + BATCH));
+  const batches: (typeof items)[] = []; for (let i = 0; i < items.length; i += BATCH) batches.push(items.slice(i, i + BATCH));
+  for (let i = 0; i < batches.length; i += 3) await Promise.all(batches.slice(i, i + 3).map((b) => ask(b)));   // three at a time
   const changed = items.filter((x) => values[x.key] && values[x.key] !== x.text);
   if (changed.length) { const r = applyDraftEdits(files, Object.fromEntries(changed.map((x) => [x.key, values[x.key]]))); out.files = r.files; out.changed = r.changed; }
   if (o.mode !== "check" && out.changed < items.length * 0.5) out.notes.push(`Only ${out.changed} of ${items.length} texts were rewritten. Check the pages and use the AI box on any part that still reads like the original.`);
@@ -196,11 +197,12 @@ export function makeResponsive(files: DraftFile[]): { files: DraftFile[]; mediaQ
   return { files: cur, mediaQueries: report.mediaQueries, notes: report.notes };
 }
 
-export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; ai?: boolean; color?: string; refName?: string; creator?: string; online?: boolean } = {}): Promise<{ files: DraftFile[]; report: RewriteReport; source: unknown }> {
+export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; ai?: boolean; color?: string; refName?: string; creator?: string; online?: boolean; onStep?: (s: string) => void } = {}): Promise<{ files: DraftFile[]; report: RewriteReport; source: unknown }> {
   const report: RewriteReport = { texts: 0, changedTexts: 0, batches: 0, pictures: 0, placeholders: 0, mediaQueries: 0, notes: [] };
   let cur = files; let source: unknown = {};
 
   // 0) pages: the copy gets the client's pages
+  o.onStep?.("Choosing which pages to keep and naming them like yours…");
   if (o.ai !== false && brief.pages?.length) { const p = await planPages(cur, brief.pages, report.notes); cur = p.files; source = p.source; }
 
   // 0b) the menu lists only pages the copy has
@@ -209,15 +211,18 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
   { const d = relinkDead(cur); cur = d.files; if (d.changed) report.notes.push(`${d.changed} link(s) to pages this site does not have now go to the home page.`); }
 
   // 1) text
+  o.onStep?.("Rewriting every text for your church (the longest step, 2 to 5 minutes)…");
   { const t = await rewriteTexts(cur, brief, { existing: o.existing, ai: o.ai }); cur = t.files; report.texts = t.texts; report.changedTexts = t.changed; report.batches = t.batches; report.notes.push(...t.notes); }
   if (o.ai !== false) { try { const a = await rewriteAttributes(cur, brief, o.existing ?? ""); cur = a.files; if (a.changed) report.notes.push(`${a.changed} picture description(s), tooltip(s), form placeholder(s) and button label(s) were rewritten too.`); } catch { /* the texts above stand */ } }
   if (o.ai !== false) { try { const v = await varyRepeats(cur, brief, o.existing ?? ""); cur = v.files; if (v.varied) report.notes.push(`${v.varied} repeated sentence(s) on cards and lists were rewritten so each item says something different.`); } catch { /* the first rewrite stands */ } }
 
   { const st = removeInventedStats(cur, brief, o.existing ?? ""); cur = st.files; if (st.removed) report.notes.push(`${st.removed} strip(s) of big figures from the reference (members, events, years) were removed, because those numbers are not yours. Add your own real figures with Add section if you want them.`); }
 
+  o.onStep?.("Putting in your name, logo, titles and descriptions…");
   // 1b) the reference's name, logo, titles and descriptions become the client's
   { const b = brandSwap(cur, brief, { refName: o.refName, creator: o.creator, logo: o.logo }); cur = b.files; report.notes.push(...b.notes); }
 
+  o.onStep?.("Choosing pictures…");
   // 2) pictures: the client's own replace the copied ones; the rest stay as copied
   const slots = imageSlots(cur, { raster: true }).filter((s) => !/^(images\/)?(favicon|apple-touch)/i.test(s.path)).slice(0, 40);
   const own = [...(o.images ?? [])];
@@ -254,6 +259,7 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
   // 2c) the client's colour, when they chose one
   if (o.color) { const c = recolorSite(cur, o.color); cur = c.files; report.notes.push(...c.notes); }
 
+  o.onStep?.("Final checks…");
   // 3) phones
   { const m = addMotion(cur); cur = m.files; if (m.added) report.notes.push("The reference did not animate, so scroll reveals and a header that reacts to scrolling were added."); }
   { const r = makeResponsive(cur); cur = r.files; report.mediaQueries = r.mediaQueries; report.notes.push(...r.notes); }
