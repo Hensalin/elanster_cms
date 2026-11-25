@@ -1,0 +1,11 @@
+{
+  "name": "Grayscale",
+  "description": "Dark, elegant one-page business site.",
+  "source": {
+    "name": "Start Bootstrap \u2014 grayscale",
+    "url": "https://github.com/StartBootstrap/startbootstrap-grayscale",
+    "license": "MIT",
+    "note": "Keep LICENSE-MIT.txt with the site."
+  },
+  "questions": []
+}

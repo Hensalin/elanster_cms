@@ -1,0 +1,118 @@
+{
+  "name": "Salon & Spa Mono",
+  "description": "Original black and white grid, sharp and architectural design for salon & spa websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Beauty and wellness, tailored to you",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "Skilled stylists, premium products and a relaxing space to look and feel your best.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "Our salon is a place to unwind, refresh and leave feeling confident.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "services",
+      "label": "Services (one per line)",
+      "type": "list",
+      "default": "Haircut & Styling\nHair Colour\nFacials\nBridal Makeup\nSpa & Massage\nManicure & Pedicure",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "timings",
+      "label": "Opening hours (one per line)",
+      "type": "list",
+      "default": "Mon\u2013Sat \u2014 10:00 AM to 8:00 PM\nSunday \u2014 11:00 AM to 6:00 PM\nBridal bookings \u2014 by appointment",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "clients",
+      "label": "Happy clients",
+      "type": "text",
+      "default": "5000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "stylists",
+      "label": "Expert stylists",
+      "type": "text",
+      "default": "10",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years open",
+      "type": "text",
+      "default": "7",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "Best haircut I have ever had. The team really listens.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Pooja K., Client",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#a21caf",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

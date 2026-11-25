@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, Eye, Send, Check } from "lucide-react";
 import { History } from "@/components/History";
+import { announcePublish, usePublishing } from "@/components/PublishProgress";
 import { api, fmt, Status, useToast } from "@/components/ui";
 import { RichEditor } from "@/components/RichEditor";
 import { ImageDrop } from "@/components/ImageDrop";
@@ -61,6 +62,7 @@ export function BlogEditor({ id, embedded, onCreated, onBack, onChanged }: { id:
       setMeta((m: any) => ({ ...b, canPublish: m?.canPublish ?? b.canPublish })); setDirty(false); setSavedAt(new Date()); // eslint-disable-line @typescript-eslint/no-explicit-any
       if (!suggest) setF((x) => ({ ...x, slug: b.slug, excerpt: x.excerpt || b.excerpt, featuredImageId: x.featuredImageId || b.featuredImageId || "" }));
       if (!quiet) toast(suggest ? "Changes saved. The live article is not changed until an admin approves." : status === "PUBLISHED" ? "Live article updated" : "Draft saved");
+      if (!quiet && !suggest && status === "PUBLISHED") announcePublish({ websiteId: b.websiteId, article: b.slug, what: `Article: ${b.title}` });
       if (isNew) { setCurId(b.id); onCreated?.(b.id); } onChanged?.();
       return b;
     } catch (e) { toast((e as Error).message, true); return null; } finally { setBusy(false); }
@@ -69,6 +71,7 @@ export function BlogEditor({ id, embedded, onCreated, onBack, onChanged }: { id:
   async function act(action: string, ok: string, extra: object = {}) {
     const b = dirty || isNew ? await save(true) : meta; if (!b) return; setBusy(true);
     try { const u = await api(`/api/v1/admin/blogs/${b.id}/publish`, { method: "POST", body: { action, ...extra } }); setMeta({ ...b, ...u }); toast(ok); onChanged?.();
+      if (["publish", "unpublish", "approve_changes"].includes(action) && u?.status !== "SCHEDULED") announcePublish({ websiteId: b.websiteId, article: action === "unpublish" ? undefined : (u?.slug ?? b.slug), what: `${action === "unpublish" ? "Taking off" : "Article"}: ${u?.title ?? b.title}` });
       if (action === "approve_changes" || action === "discard_changes") setF((x) => ({ ...x, title: u.title, slug: u.slug, excerpt: u.excerpt, content: u.content, categoryId: u.categoryId ?? "", featuredImageId: u.featuredImageId ?? "", authorName: u.authorName ?? "",
         tags: (u.tagLinks ?? []).map((l: { tag: { name: string } }) => l.tag.name) })); }
     catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
@@ -98,9 +101,12 @@ export function BlogEditor({ id, embedded, onCreated, onBack, onChanged }: { id:
     try { const c = await api("/api/v1/admin/categories", { method: "POST", body: { websiteId: f.websiteId, name } }); setCats((x) => x.some((y) => y.id === c.id) ? x : [...x, c]); set({ categoryId: c.id }); setNewCat(null); } catch (e) { toast((e as Error).message, true); }
   };
   const addTags = (raw: string) => { const names = raw.split(",").map((s) => s.trim()).filter(Boolean); if (names.length) set({ tags: [...new Set([...f.tags, ...names])] }); setTagText(""); };
-  const requestChanges = async () => { const note = window.prompt("What should the writer change? They will see this note."); if (note?.trim()) await act("request_changes", "Sent back to the writer", { note }); };
+  // Send back with a note: one dialog for a new article in review and for suggested changes to a live article.
+  const [back, setBack] = useState<null | "request_changes" | "reject_changes">(null); const [backNote, setBackNote] = useState("");
+  const requestChanges = () => { setBackNote(""); setBack("request_changes"); };
   const saveLabel = busy ? "Saving…" : dirty ? (status === "PUBLISHED" ? "Unsaved changes" : "Saving soon…") : savedAt ? "Saved" : meta ? `Saved ${fmt(meta.updatedAt)}` : "Not saved yet";
-  const primaryLabel = canPublish ? (status === "PUBLISHED" ? "Update live article" : status === "IN_REVIEW" ? "Approve & publish" : "Publish") : status === "IN_REVIEW" ? "Waiting for review" : "Send for review";
+  const publishing = usePublishing(canPublish ? f.websiteId : undefined);
+  const primaryLabel = publishing ? "Publishing…" : canPublish ? (status === "PUBLISHED" ? "Update live article" : status === "IN_REVIEW" ? "Approve & publish" : "Publish") : status === "IN_REVIEW" ? "Waiting for review" : "Send for review";
 
   return (<div className={"qe" + (embedded ? " qe--embedded" : "")}>
     <div className="qe-bar" role="toolbar" aria-label="Article actions">
@@ -115,14 +121,14 @@ export function BlogEditor({ id, embedded, onCreated, onBack, onChanged }: { id:
             <button className="btn sm" disabled={busy || !dirty} onClick={() => save()}>Save changes</button>
             <button className="btn orange" disabled={busy || (!dirty && !hasSug)} onClick={() => act("submit_changes", "Sent for review. An admin will publish your changes or send them back.")}><Send size={15} /> Send for review</button></>}
         </> : reviewing ? <>   {/* admin checking an editor's suggested changes */}
-          <button className="btn sm" disabled={busy} onClick={() => { const note = window.prompt("What should the editor change? They will see this note."); if (note?.trim()) act("reject_changes", "Sent back to the editor", { note }); }}>Request changes</button>
+          <button className="btn sm" disabled={busy} onClick={() => { setBackNote(""); setBack("reject_changes"); }}>Send back</button>
           <button className="btn sm" disabled={busy} onClick={() => confirm("Throw away these suggested changes? The live article stays as it is.") && act("discard_changes", "Suggested changes thrown away")}>Discard</button>
-          <button className="btn orange" disabled={busy} onClick={() => act("approve_changes", "Approved. The live article is updated.")}><Check size={15} /> Approve &amp; publish changes</button>
+          <button className="btn orange" disabled={busy || publishing} onClick={() => act("approve_changes", "Approved. The live article is updated.")}><Check size={15} /> Approve &amp; publish changes</button>
         </> : <>
         {!locked && status !== "PUBLISHED" && <button className="btn sm" disabled={busy || (!dirty && !isNew)} onClick={() => save()}>Save draft</button>}
-        {canPublish && status === "IN_REVIEW" && <button className="btn sm" disabled={busy} onClick={requestChanges}>Request changes</button>}
+        {canPublish && status === "IN_REVIEW" && <button className="btn sm" disabled={busy} onClick={requestChanges} title="Send it back to the writer with a note">Send back</button>}
         {canPublish && status === "PUBLISHED" && <button className="btn sm danger" disabled={busy} onClick={() => confirm("Take this article off the website?") && act("unpublish", "Unpublished")}>Unpublish</button>}
-        {!locked && <button className="btn orange" disabled={busy || (!canPublish && status === "IN_REVIEW") || (status === "PUBLISHED" && !dirty)} onClick={() => (status === "PUBLISHED" ? save() : primary())} title="Ctrl+Enter">
+        {!locked && <button className="btn orange" disabled={busy || publishing || (!canPublish && status === "IN_REVIEW") || (status === "PUBLISHED" && !dirty)} onClick={() => (status === "PUBLISHED" ? save() : primary())} title="Ctrl+Enter">
           {canPublish ? <Check size={15} /> : <Send size={15} />} {primaryLabel}</button>}</>}
       </div>
     </div>
@@ -184,6 +190,11 @@ export function BlogEditor({ id, embedded, onCreated, onBack, onChanged }: { id:
       author: f.authorName.trim() || (authors.find((a) => a.id === f.authorId)?.name ?? null),
       featuredImage: f.featuredImageId ? { url: window.location.origin + `/api/v1/media/${f.featuredImageId}`, alt: f.title } : null,
       seo: { title: f.seoTitle || f.title, description: f.metaDescription || f.excerpt } }} />}
+    {back && <div className="modal" onClick={() => setBack(null)}><div onClick={(e) => e.stopPropagation()}>
+      <h2>Send back for changes</h2><p className="mut">{back === "reject_changes" ? "The live article stays as it is. The writer gets their suggested changes back, with your note." : "The article goes back to the writer as a draft."} They see this note on the article and in their notifications.</p>
+      <textarea rows={4} value={backNote} onChange={(e) => setBackNote(e.target.value)} placeholder="For example: add a photo and shorten the first paragraph." style={{ width: "100%" }} autoFocus />
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 12 }}><button className="btn" onClick={() => setBack(null)}>Cancel</button>
+        <button className="btn dark" disabled={busy || !backNote.trim()} onClick={async () => { const k = back; setBack(null); await act(k, k === "reject_changes" ? "Sent back to the editor" : "Sent back to the writer", { note: backNote.trim() }); }}>Send back</button></div></div></div>}
     {el}
   </div>);
 }

@@ -13,7 +13,8 @@
     "db:reset-admin": "tsx --env-file=.env scripts/reset-admin.ts",
     "db:import-blogs": "tsx --env-file=.env scripts/import-site-blogs.ts",
     "db:update": "node --env-file=.env.local scripts/db-update.mjs",
-    "db:set-password": "node --env-file=.env.local scripts/set-password.mjs"
+    "db:set-password": "node --env-file=.env.local scripts/set-password.mjs",
+    "sync:framer": "node scripts/sync-framer.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

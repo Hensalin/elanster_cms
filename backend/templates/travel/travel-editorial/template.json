@@ -1,0 +1,118 @@
+{
+  "name": "Travel Agency Editorial",
+  "description": "Original light, elegant serif, magazine-like design for travel agency websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Journeys you will remember forever",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "Handpicked tours, hotels and flights, planned by travel experts who love to explore.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "We started with a passion for travel and a promise to make every trip smooth and memorable.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "destinations",
+      "label": "Popular destinations (one per line)",
+      "type": "list",
+      "default": "Goa\nKerala\nRajasthan\nHimachal\nAndaman\nInternational Tours",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "inclusions",
+      "label": "What is included (one per line)",
+      "type": "list",
+      "default": "Flights and transfers\nHandpicked hotels\nGuided sightseeing\n24/7 trip support",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "travellers",
+      "label": "Happy travellers",
+      "type": "text",
+      "default": "8000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "destinations_count",
+      "label": "Destinations",
+      "type": "text",
+      "default": "60",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years of experience",
+      "type": "text",
+      "default": "11",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "Our Kerala trip was perfectly organised. We just relaxed.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "The Nair family",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#0891b2",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

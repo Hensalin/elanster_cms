@@ -1,0 +1,11 @@
+{
+  "name": "Agency Bold",
+  "description": "Bold one-page agency site with services, portfolio, team and contact.",
+  "source": {
+    "name": "Start Bootstrap \u2014 agency",
+    "url": "https://github.com/StartBootstrap/startbootstrap-agency",
+    "license": "MIT",
+    "note": "Keep LICENSE-MIT.txt with the site."
+  },
+  "questions": []
+}

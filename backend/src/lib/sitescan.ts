@@ -15,7 +15,7 @@ const get = async (url: string) => {
 const ENT: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", mdash: "—", ndash: "–", middot: "·", hellip: "…", copy: "©", reg: "®", trade: "™", bull: "•", rarr: "→", larr: "←", times: "×", deg: "°", eacute: "é", laquo: "«", raquo: "»" };
 const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENT[e.toLowerCase()] ?? m);
 const plain = (html: string) => decode(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-const slugOf = (path: string) => { const f = path.replace(/^\/+/, "").replace(/\/$/, "").replace(/\.html?$/, "").replace(/\/index$/, ""); return !f || f === "index" ? "home" : f.replace(/\//g, "-"); };
+export const slugOf = (path: string) => { const f = path.replace(/^\/+/, "").replace(/\/$/, "").replace(/\.html?$/, "").replace(/\/index$/, ""); return !f || f === "index" ? "home" : f.replace(/\//g, "-"); };
 const labelOf = (key: string, tag: string, text: string) => (text ? text.slice(0, 60) : key) + (tag === "a" ? " (link)" : "");
 
 /** Finds every page of a website: from its sitemap.xml and the links on its home page. */

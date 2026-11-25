@@ -1,0 +1,11 @@
+{
+  "name": "One Page Wonder",
+  "description": "Full-width image sections telling your story.",
+  "source": {
+    "name": "Start Bootstrap \u2014 one-page-wonder",
+    "url": "https://github.com/StartBootstrap/startbootstrap-one-page-wonder",
+    "license": "MIT",
+    "note": "Keep LICENSE-MIT.txt with the site."
+  },
+  "questions": []
+}

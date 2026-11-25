@@ -1,0 +1,118 @@
+{
+  "name": "Law Firm Bento",
+  "description": "Original clean light UI with rounded bento tiles design for law firm websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Clear advice. Strong representation.",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "We guide individuals and businesses through legal matters with integrity and care.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "Our firm was built on trust, experience and a commitment to getting results for our clients.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "practice",
+      "label": "Practice areas (one per line)",
+      "type": "list",
+      "default": "Family Law\nProperty Law\nCorporate & Contracts\nCriminal Defence\nCivil Litigation\nIntellectual Property",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "approach",
+      "label": "Our approach (one per line)",
+      "type": "list",
+      "default": "Clear and honest advice\nConfidential consultations\nTransparent fees\nRegular case updates",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "cases",
+      "label": "Cases handled",
+      "type": "text",
+      "default": "1500",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "lawyers",
+      "label": "Advocates",
+      "type": "text",
+      "default": "8",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years of practice",
+      "type": "text",
+      "default": "20",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "Professional, honest and always available. They won our case.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Vikram T., Client",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#1e3a8a",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

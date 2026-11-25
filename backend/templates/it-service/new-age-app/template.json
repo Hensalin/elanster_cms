@@ -1,0 +1,11 @@
+{
+  "name": "New Age App",
+  "description": "Modern app / software landing page with device mockups.",
+  "source": {
+    "name": "Start Bootstrap \u2014 new-age",
+    "url": "https://github.com/StartBootstrap/startbootstrap-new-age",
+    "license": "MIT",
+    "note": "Keep LICENSE-MIT.txt with the site."
+  },
+  "questions": []
+}

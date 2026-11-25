@@ -1,0 +1,118 @@
+{
+  "name": "Coaching & Courses Neo",
+  "description": "Original bold, colourful, thick outlines design for coaching & courses websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Learn skills that change your career",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "Practical online and offline courses taught by industry experts.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "We started teaching a few students and now help thousands build careers every year.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "courses",
+      "label": "Courses (one per line)",
+      "type": "list",
+      "default": "Spoken English\nDigital Marketing\nWeb Development\nData Analytics\nExam Preparation\nPersonality Development",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "included",
+      "label": "What you get (one per line)",
+      "type": "list",
+      "default": "Live and recorded classes\nHands-on projects\nCertificate on completion\nPlacement support",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "students",
+      "label": "Students trained",
+      "type": "text",
+      "default": "6000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "courses_count",
+      "label": "Courses",
+      "type": "text",
+      "default": "25",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "placed",
+      "label": "Placed in jobs %",
+      "type": "text",
+      "default": "92",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "The course gave me real skills and helped me land my first job.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Sneha P., Student",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#7c3aed",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

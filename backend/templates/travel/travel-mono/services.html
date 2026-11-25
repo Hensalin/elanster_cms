@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Destinations — {{site_name}}</title><meta name="description" content="{{tagline}}">
+<link rel="stylesheet" href="css/style.css"></head><body>
+<header><div class="wrap"><nav><a class="brand" href="index.html">{{site_name}}</a><ul><li><a href="index.html">Home</a></li><li><a href="about.html">About</a></li><li><a href="services.html">Destinations</a></li><li><a class="cta" href="contact.html">Plan my trip</a></li></ul><button class="menu" aria-label="Menu">☰</button></nav></div></header>
+<section><div class="wrap"><span class="eyebrow">What we offer</span><h2>Where would you like to go?</h2><p class="lead">Customised itineraries for families, couples and groups.</p><div class="grid3">{{#each destinations}}<div class="fcard reveal"><h3>{{this}}</h3><p>Designed with care, delivered with quality.</p></div>{{/each}}</div></div></section><section class="ctaband"><div class="wrap"><h2>Plan your next trip</h2><p class="lead" style="margin:0 auto;color:inherit;opacity:.85">Tell us your dream destination.</p><div class="btns" style="justify-content:center"><a class="btn pri" href="contact.html">Plan my trip</a></div></div></section>
+<footer><div class="wrap"><div class="fg"><div><b>{{site_name}}</b><p>{{tagline}}</p></div><div><b>Explore</b><p><a href="about.html">About</a><br><a href="services.html">Destinations</a><br><a href="contact.html">Contact</a></p></div><div><b>Contact</b><p>{{address}}<br>{{phone}}<br>{{email}}</p></div></div>
+<div class="copy">© {{year}} {{site_name}}. All rights reserved.</div></div></footer>
+<script src="js/main.js"></script></body></html>

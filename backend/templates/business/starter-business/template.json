@@ -1,0 +1,14 @@
+{
+  "name": "Starter Business",
+  "description": "Clean, professional website for any small or medium business: home, about, services and contact pages.",
+  "questions": [
+    { "key": "tagline", "label": "Tagline (one line about your business)", "type": "text", "default": "Reliable service you can trust", "required": true },
+    { "key": "about", "label": "About your business", "type": "textarea", "default": "We are a local business focused on quality, honest pricing and happy customers." },
+    { "key": "services", "label": "Your services (one per line)", "type": "list", "default": "Consulting\nInstallation\nSupport & maintenance", "required": true },
+    { "key": "years", "label": "Years in business", "type": "text", "default": "10" },
+    { "key": "phone", "label": "Phone number", "type": "text", "default": "+91 00000 00000" },
+    { "key": "email", "label": "Email address", "type": "text", "default": "hello@example.com" },
+    { "key": "address", "label": "Address", "type": "text", "default": "Your city, India" },
+    { "key": "primary_color", "label": "Main colour", "type": "color", "default": "#2563eb" }
+  ]
+}

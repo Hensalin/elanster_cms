@@ -54,7 +54,10 @@ export async function websiteRole(user: SessionUser, websiteId: string) {
   if (user.role === "SUPER_ADMIN") return "SUPER_ADMIN" as const;
   const [row] = await db.select().from(schema.websiteUsers).where(
     and(eq(schema.websiteUsers.userId, user.id), eq(schema.websiteUsers.websiteId, websiteId)));
-  return row?.role ?? null;
+  if (!row) return null;
+  // The role shown on the Users screen decides: someone listed as Editor is an Editor on every website,
+  // even if an older "Website Admin" entry is still stored for one of their websites.
+  return user.role === "EDITOR" ? ("EDITOR" as const) : row.role;
 }
 export const canPublish = (r: string | null) => r === "SUPER_ADMIN" || r === "WEBSITE_ADMIN";
 export const canEdit = (r: string | null) => r !== null;

@@ -1,0 +1,102 @@
+{
+  "name": "TechWave",
+  "description": "Modern IT services and software company website: services, tech stack, stats and quote page. Original design.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Technology that moves your business forward",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "about_short",
+      "label": "Short intro (home page)",
+      "type": "textarea",
+      "default": "We design, build and support software, cloud and IT systems for growing companies.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About your company",
+      "type": "textarea",
+      "default": "We are a team of engineers and designers who turn ideas into dependable digital products. From websites to cloud infrastructure, we deliver on time and support you after launch.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "services",
+      "label": "Services (one per line)",
+      "type": "list",
+      "default": "Web Development\nMobile Apps\nCloud & DevOps\nCyber Security\nIT Support\nUI/UX Design",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "tech_stack",
+      "label": "Technologies (one per line)",
+      "type": "list",
+      "default": "React\nNode.js\nPython\nAWS\nPostgreSQL\nDocker",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years of experience",
+      "type": "text",
+      "default": "8",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "clients",
+      "label": "Number of clients",
+      "type": "text",
+      "default": "120",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "projects",
+      "label": "Projects delivered",
+      "type": "text",
+      "default": "300",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Office address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@yourcompany.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#0ea5e9",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

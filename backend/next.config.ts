@@ -11,6 +11,8 @@ const security = [
 const nextConfig: NextConfig = {
   cacheComponents: true,
   poweredByHeader: false,
+  // The website templates are read from disk at run time, so they must be shipped with the deployed API routes.
+  outputFileTracingIncludes: { "/api/v1/admin/templates/**": ["./templates/**/*"], "/api/v1/admin/drafts/**": ["./templates/**/*"], "/api/v1/admin/inspiration/**": ["./data/**/*"] },
   async headers() { return [{ source: "/((?!api/v1/websites|api/v1/media).*)", headers: security }]; },
   // Opening the backend address in a browser goes to the admin app (set FRONTEND_URL in Vercel).
   async redirects() {

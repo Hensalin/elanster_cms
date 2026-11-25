@@ -1,0 +1,11 @@
+{
+  "name": "Stylish Portfolio",
+  "description": "Side-menu portfolio with full-screen sections.",
+  "source": {
+    "name": "Start Bootstrap \u2014 stylish-portfolio",
+    "url": "https://github.com/StartBootstrap/startbootstrap-stylish-portfolio",
+    "license": "MIT",
+    "note": "Keep LICENSE-MIT.txt with the site."
+  },
+  "questions": []
+}

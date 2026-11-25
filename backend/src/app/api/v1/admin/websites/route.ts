@@ -32,7 +32,9 @@ export const POST = admin(async (req, _c, user) => {
   const d = body.parse(await req.json());
   const slug = slugify(d.slug || d.name);
   const [dup] = await db.select().from(schema.websites).where(eq(schema.websites.slug, slug));
-  if (dup) return fail("A website with this short name already exists", 409);
+  if (dup && !dup.deletedAt) return fail("A website with this short name already exists", 409);
+  // A removed website keeps its old records; it gives its short name up so a new website can use it.
+  if (dup) await db.update(schema.websites).set({ slug: `${slug}-removed-${dup.id.slice(-6)}` }).where(eq(schema.websites.id, dup.id));
   const domain = normDomain(d.domain);
   if (domain) { const [same] = await db.select().from(schema.websites).where(and(eq(schema.websites.domain, domain), isNull(schema.websites.deletedAt)));
     if (same) return fail(`This address is already connected as “${same.name}”. One address = one website.`, 409); }

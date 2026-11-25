@@ -1,0 +1,118 @@
+{
+  "name": "Hotel & Resort Bento",
+  "description": "Original clean light UI with rounded bento tiles design for hotel & resort websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "A relaxing stay in the heart of the city",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "Comfortable rooms, great food and warm hospitality for business and leisure guests.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "Our family-run hotel has welcomed guests from around the world with warmth and care.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "rooms",
+      "label": "Rooms (one per line)",
+      "type": "list",
+      "default": "Deluxe Room\nExecutive Suite\nFamily Room\nBanquet Hall\nRestaurant & Bar\nConference Room",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "amenities",
+      "label": "Amenities (one per line)",
+      "type": "list",
+      "default": "Free Wi-Fi\nSwimming pool\nComplimentary breakfast\nAirport pickup",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "rooms_count",
+      "label": "Rooms",
+      "type": "text",
+      "default": "60",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "guests",
+      "label": "Guests hosted",
+      "type": "text",
+      "default": "30000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years of hospitality",
+      "type": "text",
+      "default": "15",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "Spotless rooms and wonderful staff. We will definitely return.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "James W., Guest",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#b45309",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

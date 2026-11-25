@@ -1,0 +1,11 @@
+{
+  "name": "Landing Page",
+  "description": "Conversion-focused landing page with sign-up section.",
+  "source": {
+    "name": "Start Bootstrap \u2014 landing-page",
+    "url": "https://github.com/StartBootstrap/startbootstrap-landing-page",
+    "license": "MIT",
+    "note": "Keep LICENSE-MIT.txt with the site."
+  },
+  "questions": []
+}

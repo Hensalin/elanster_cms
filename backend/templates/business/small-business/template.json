@@ -1,0 +1,11 @@
+{
+  "name": "Small Business",
+  "description": "Simple, clean single-page site for a small business.",
+  "source": {
+    "name": "Start Bootstrap \u2014 small-business",
+    "url": "https://github.com/StartBootstrap/startbootstrap-small-business",
+    "license": "MIT",
+    "note": "Keep LICENSE-MIT.txt with the site."
+  },
+  "questions": []
+}

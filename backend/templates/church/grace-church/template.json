@@ -1,0 +1,118 @@
+{
+  "name": "Grace Church",
+  "description": "Warm, modern church website: welcome, service times, ministries, pastor message and visit page. Original design.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Welcome headline",
+      "type": "text",
+      "default": "A place to belong, believe and become",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "welcome",
+      "label": "Welcome message",
+      "type": "textarea",
+      "default": "Join us this Sunday and experience a loving community, uplifting worship and a message of hope.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "service_times",
+      "label": "Service times (one per line)",
+      "type": "list",
+      "default": "Sunday Worship \u2014 9:00 AM\nWednesday Prayer \u2014 7:00 PM\nYouth Fellowship \u2014 Friday 6:30 PM",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "ministries",
+      "label": "Ministries (one per line)",
+      "type": "list",
+      "default": "Children\nYouth\nWomen\nMen\nWorship Team\nOutreach",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "pastor_name",
+      "label": "Pastor's name",
+      "type": "text",
+      "default": "Pastor John",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "pastor_message",
+      "label": "Message from the pastor",
+      "type": "textarea",
+      "default": "We are a family of believers growing together in faith, hope and love. Our doors are always open to you.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About your church",
+      "type": "textarea",
+      "default": "We are a community of people who love God and love others. Our church began with a small group praying together and has grown into a welcoming family.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "founded",
+      "label": "Year founded",
+      "type": "text",
+      "default": "1995",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "verse",
+      "label": "Favourite verse / quote",
+      "type": "text",
+      "default": "Love one another as I have loved you.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "verse_ref",
+      "label": "Verse reference",
+      "type": "text",
+      "default": "John 13:34",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Church address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@yourchurch.org",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#4f46e5",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

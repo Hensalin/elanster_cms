@@ -1,0 +1,11 @@
+{
+  "name": "Creative Studio",
+  "description": "Full-screen image hero with portfolio grid and services.",
+  "source": {
+    "name": "Start Bootstrap \u2014 creative",
+    "url": "https://github.com/StartBootstrap/startbootstrap-creative",
+    "license": "MIT",
+    "note": "Keep LICENSE-MIT.txt with the site."
+  },
+  "questions": []
+}

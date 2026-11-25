@@ -1,0 +1,60 @@
+import { z } from "zod";
+import { briefSchema, buildDesign, buildPrompt } from "./aibrief";
+import { generateSite, SYSTEM } from "./aisite";
+import { buildMasterPrompt, MASTER_SYSTEM } from "./masterprompt";
+import { referenceBlock, type Analysis } from "./inspiration";
+import { findStockPhotos } from "./stockphotos";
+import type { Ref } from "./framerrefs";
+import type { DraftFile } from "@/db/schema";
+
+const asset = z.object({ name: z.string().max(60), type: z.enum(["image/png", "image/jpeg", "image/webp"]), b64: z.string().max(3_400_000).regex(/^[A-Za-z0-9+/=]+$/) });
+export const buildBody = z.object({
+  brief: briefSchema, existing: z.string().max(8000).default(""), colors: z.array(z.string().regex(/^#[0-9a-f]{6}$/i)).max(5).default([]),
+  logo: asset.optional(), images: z.array(asset).max(6).default([]),
+});
+const EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as const;
+
+// A clean search term for stock photos: "Church website" -> "Church", "Restaurant / cafe" -> "Restaurant / cafe" (kept short).
+const stockQuery = (kind: string) => kind.replace(/\b(website|site|company|business)\b/gi, "").trim().slice(0, 60) || kind;
+
+/** The client's brief + the reference observations + their own logo and pictures → PROMPT.md, then the website files.
+    When the client gave no photos of their own, a few free, public-domain stock photos fill the gap automatically
+    (see stockphotos.ts) rather than leaving the site with shapes and gradients only; the client's own photos, when
+    given, always come first and the stock search is skipped entirely. */
+export async function buildFromReference(d: z.infer<typeof buildBody>, ref: Ref, analysis: Analysis | null) {
+  const assets: DraftFile[] = []; const notes: string[] = []; const credits: string[] = [];
+  if (d.logo) { assets.push({ path: `images/logo.${EXT[d.logo.type]}`, content: d.logo.b64, b64: true }); notes.push(`- Logo: \`images/logo.${EXT[d.logo.type]}\` (use it in the header and footer, with alt text "${d.brief.name} logo")`); }
+  d.images.forEach((im, i) => { assets.push({ path: `images/photo-${i + 1}.${EXT[im.type]}`, content: im.b64, b64: true }); notes.push(`- Photo ${i + 1}: \`images/photo-${i + 1}.${EXT[im.type]}\` (the client's own picture, "${im.name.replace(/[^\w .-]/g, "")}")`); });
+  let stockNote = "";
+  if (!d.images.length) {
+    const stock = await findStockPhotos(stockQuery(d.brief.kind), 4);
+    for (const s of stock) { assets.push({ path: s.path, content: s.content, b64: true }); credits.push(s.credit); }
+    if (stock.length) {
+      notes.push(...stock.map((s, i) => `- Stock photo ${i + 1}: \`${s.path}\` (free, generic — NOT a real photo of this business)`));
+      assets.push({ path: "images/CREDITS.txt", content: Buffer.from(`Free stock photos used on this site (all CC0 / public domain, no attribution legally required):\n\n${credits.join("\n")}\n`).toString("base64"), b64: true });
+      stockNote = "- **Use the free stock photos listed below for general atmosphere (hero backgrounds, section imagery) only — never caption or describe one as if it shows this business's real staff, building, products or location, since it doesn't.** Add inline SVG and CSS shapes for any other decoration.";
+    }
+  }
+  const brief = { ...d.brief, inspiration: d.brief.inspiration || `Reference: ${ref.name}` };
+  // One master prompt, one AI call (masterprompt.ts). The older PROMPT.md path is kept in legacyPrompt() for comparison.
+  const md = buildMasterPrompt({
+    brief, design: buildDesign(brief), ref, analysis, colors: d.colors, existing: d.existing,
+    assetNotes: notes.map((n) => n.replace(/^- /, "").replace(/`/g, "")), hasOwnPhotos: d.images.length > 0, hasStockPhotos: !!stockNote,
+  });
+  const files = await generateSite(md, undefined, MASTER_SYSTEM);
+  return { files: [...files.map((f): DraftFile => ({ path: f.path, content: f.content })), ...assets], promptMd: md };
+}
+
+/** The previous PROMPT.md for the same input (not sent anywhere): used only to measure the master prompt's savings. */
+export function legacyPrompt(d: z.infer<typeof buildBody>, ref: Ref, analysis: Analysis | null, notes: string[] = []) {
+  const brief = { ...d.brief, inspiration: d.brief.inspiration || `Reference: ${ref.name}` };
+  let md = buildPrompt(brief, buildDesign(brief));
+  const extra = [
+    notes.length ? `\n## Client's own brand assets (files that already exist, reference them by these exact relative paths)\n${notes.join("\n")}` : "",
+    d.colors.length ? `\n## Extra brand colours\n${d.colors.join(", ")}` : "",
+    d.existing.trim() ? `\n## Existing website content from the client (reuse and improve it; keep facts exactly)\n<content>\n${d.existing.trim()}\n</content>` : "",
+    referenceBlock(ref, analysis),
+  ].join("\n");
+  md = md.replace("\n## Output format", `${extra}\n## Output format`);
+  return SYSTEM + "\n\n" + md;
+}

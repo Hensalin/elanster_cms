@@ -588,7 +588,18 @@ body { background: var(--bg); }
 @media (max-width: 1180px), (max-height: 760px) { .dash { height: auto; min-height: 0; } .dash > .bento { grid-auto-rows: auto; } .dash .bento .card { overflow: visible; } .dash .card-h { position: static; margin: 0 0 6px; padding: 0; } }
 @media (max-width: 1180px) { .hero2 { grid-template-columns: 1fr; } }
 .dash { height: calc(100vh - 170px); }
+/* "My account" kept landing somewhere it couldn't be seen: first clipped by the rail's fixed height, then in the
+   decorative band's own tapered tip (it's full width only up to 81.4% of the band's height), then — once the band
+   was grown enough to fix that — the band itself ran past the bottom of the page on a shorter screen like the
+   Dashboard (whose own layout is deliberately capped to one screen's height). Every one of those fixes depended on
+   this band's height matching a pixel budget that changes per page and per account's icon count. Rather than keep
+   chasing that number, "My account" no longer lives inside the band's height at all: it's its own small circle,
+   fixed to the corner of the screen, with its own solid colour — so nothing about the band's size or shape, on any
+   page, for any account, can ever hide it again. */
 .rail { height: 620px; padding-top: 108px; }
+.rail-me { position: fixed; left: 26px; bottom: 22px; z-index: 45; margin: 0; background: linear-gradient(160deg, #f5874c 0%, #f26f2c 55%, #e2581c 100%); color: #fff; box-shadow: 0 12px 26px -10px rgba(226,88,28,.55); }
+.rail-me:hover { background: #fff; color: #f26f2c; }
+.rail-me.on { background: #fff; color: #f26f2c; }
 
 /* Websites: connection status + check panel */
 .conn { all: unset; cursor: pointer; display: grid; gap: 3px; } .conn small { color: var(--muted); font-size: 12px; } .conn:hover .badge { filter: brightness(.97); }
@@ -899,3 +910,71 @@ kbd { color: #4b4b52; }
   .dash .bento .card.week .wk-list, .dash .bento .card.week .wk-empty { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-width: none; margin: 0 !important; padding-bottom: 14px; mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
   .dash .bento .card.week .wk-list::-webkit-scrollbar { display: none; }
 }
+
+/* A single form page (My account): the heading and the box sit in the middle */
+.page-center { max-width: 640px; margin-inline: auto; }
+.page-center .narrow { max-width: none; }
+
+/* Publishing guide (bottom right, after Publish) */
+.pp { position: fixed; right: 22px; bottom: 22px; z-index: 90; width: min(360px, calc(100vw - 32px)); background: var(--card); border-radius: 18px; padding: 16px 18px;
+  box-shadow: 0 0 0 1px var(--line), 0 24px 60px -20px rgba(0,0,0,.35); animation: pp-in .35s cubic-bezier(.22,.8,.24,1); }
+@keyframes pp-in { from { opacity: 0; transform: translateY(12px); } }
+.pp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.pp-head b { font-size: 15px; }
+.pp-what { color: var(--muted); font-size: 12.5px; margin: 0 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-note { font-size: 13px; color: var(--muted); margin: 6px 0; }
+.pp-steps { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 10px; }
+.pp-row { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; }
+.pp-row b { font-weight: 600; display: block; }
+.pp-row small { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
+.pp-ic { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; margin-top: 1px; background: var(--soft); color: var(--muted); }
+.pp-done .pp-ic { background: #15803d; color: #fff; }
+.pp-now .pp-ic { background: #fff1e8; color: #c2410c; }
+.pp-bad .pp-ic { background: #b91c1c; color: #fff; }
+.pp-wait { opacity: .55; }
+.pp-bar { height: 5px; border-radius: 5px; background: var(--soft); overflow: hidden; margin-bottom: 12px; }
+.pp-bar span { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, #f26f2c, #c2410c); transition: width 1s linear; }
+.pp-foot { display: flex; justify-content: flex-end; }
+.pp-foot:empty { display: none; }
+
+.pp-tech{margin:8px 0 0;font-size:12px;color:var(--muted,#6b6b6b)}.pp-tech summary{cursor:pointer}.pp-tech small{display:block;margin-top:4px;word-break:break-word}
+
+/* Categories + Activity log: one centred column of cards */
+.page-center.wide { max-width: 860px; }
+.cc-head { align-items: flex-end; }
+.cc-site { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.cc-site select { width: auto; min-width: 200px; border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 9px 12px; font-size: 14px; color: var(--ink); }
+.cc-add { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 18px 20px; flex-wrap: wrap; }
+.cc-add b { display: block; font-size: 15px; } .cc-add small { color: var(--muted); font-size: 13px; }
+.cc-add-row { display: flex; gap: 8px; flex: 1; min-width: 280px; max-width: 460px; } .cc-add-row input { flex: 1; }
+.cc-list { margin-top: 14px; padding: 8px 20px 16px; }
+.cc-list-h { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.cc-count { background: var(--panel); border-radius: 999px; padding: 1px 9px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.cc-cols { display: grid; grid-template-columns: 1fr 140px 36px; gap: 12px; justify-self: end; width: 380px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cc-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) 210px 140px 36px; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.cc-row:last-of-type { border-bottom: 0; }
+.cc-name { border: 1px solid transparent !important; background: transparent !important; padding: 8px 10px !important; border-radius: 10px; font-weight: 600; }
+.cc-name:hover { border-color: var(--line) !important; } .cc-name:focus { border-color: var(--orange) !important; background: var(--card) !important; }
+.cc-pill { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 700; padding: 4px 12px; border-radius: 999px; color: #171545; }
+.cc-pill.c-orange { color: #fff; } .cc-pill.c-none { background: var(--panel); color: var(--ink); }
+.cc-row select { width: 100%; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+.cc-tip { margin: 12px 0 0; font-size: 12.5px; color: var(--muted); }
+.al-card { padding: 18px 20px 8px; }
+.al-tools { display: flex; gap: 10px; margin-bottom: 6px; } .al-tools .search { flex: 1; } .al-tools select { width: auto; border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 8px 12px; }
+.al-day h3 { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.al-day h3 span { background: var(--panel); border-radius: 999px; padding: 1px 8px; font-size: 11px; letter-spacing: 0; }
+.al-day ol { list-style: none; margin: 0; padding: 0; }
+.al-day li { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.al-day li:last-child { border-bottom: 0; }
+.al-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--panel); color: var(--ink); }
+.al-ic.al-content { background: #fff1e8; color: #d4561f; } .al-ic.al-login { background: #eef3fb; color: #3f6fb5; } .al-ic.al-user { background: #f3edfa; color: #7a4fb3; } .al-ic.al-site { background: #eaf6ee; color: #23874a; }
+.al-txt { min-width: 0; } .al-txt b { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; } .al-txt small { color: var(--muted); font-size: 12.5px; }
+.al-day time { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+[data-theme="dark"] .al-ic.al-content, [data-theme="dark"] .al-ic.al-login, [data-theme="dark"] .al-ic.al-user, [data-theme="dark"] .al-ic.al-site { background: var(--panel); }
+@media (max-width: 720px) {
+  .cc-row { grid-template-columns: 14px minmax(0, 1fr) 36px; } .cc-row .cc-pill { display: none; } .cc-row select { grid-column: 2 / 3; } .cc-cols { display: none; }
+  .al-tools { flex-direction: column; }
+}
+.rv-acts { display: inline-flex; gap: 6px; flex: none; }
+/* Ring cards (Articles / System) on the dashboard: equal space above and below the circle */
+.dash .bento .ring-card { padding: 16px 18px !important; align-items: center; }

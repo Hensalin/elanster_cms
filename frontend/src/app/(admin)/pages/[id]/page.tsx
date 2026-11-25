@@ -2,6 +2,7 @@
 import { History } from "@/components/History";
 import Link from "next/link";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { announcePublish, usePublishing } from "@/components/PublishProgress";
 import { api, fmt, Status, useToast } from "@/components/ui";
 import { MediaPicker } from "@/components/MediaPicker";
 
@@ -23,6 +24,13 @@ export default function PageEditor({ params }: { params: Promise<{ id: string }>
   const [vals, setVals] = useState<Record<string, string>>({});   // current text per key (draft over published over original)
   const [dirty, setDirty] = useState(false);
   const [q, setQ] = useState(""); const [active, setActive] = useState<string | null>(null);
+  // After Publish the page file on GitHub changes: load it again so the preview shows the new version, not the old one.
+  const publishing = usePublishing(page?.websiteId);
+  const [rev, setRev] = useState(0); const previewUrl = useRef({ id: "", url: "" });
+  useEffect(() => {
+    const on = (e: Event) => { const d = (e as CustomEvent<{ websiteId: string }>).detail; if (page && d?.websiteId === page.websiteId) setRev(Date.now()); };
+    window.addEventListener("cms-files-sent", on); return () => window.removeEventListener("cms-files-sent", on);
+  }, [page]);
   const [ready, setReady] = useState(false); const [busy, setBusy] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null); const box = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<"desktop" | "tablet" | "mobile">("desktop");
@@ -86,7 +94,9 @@ export default function PageEditor({ params }: { params: Promise<{ id: string }>
   const save = async (quiet?: boolean) => {
     setBusy(true);
     try { const r = await api(`/api/v1/admin/pages/${id}`, { method: "PUT", body: { draft: changedMap(), expectedUpdatedAt: page.updatedAt, expectedDraft: baseDraft.current } });
-      if (!quiet) { toast("Draft saved. The live website is not changed yet."); await load(); } else { setDirty(false); if (r.draft) baseDraft.current = r.draft; setPage((p: any) => p && { ...p, unpublished: r.unpublished, updatedAt: r.updatedAt ?? p.updatedAt }); } } // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (r.incoming) toast("Someone else also edited this page. Their changes to other texts were kept, together with yours.");
+      if (!quiet) { if (!r.incoming) toast("Draft saved. The live website is not changed yet."); await load(); } else {
+        if (r.incoming) setVals((v) => { const n = { ...v }; for (const [k, x] of Object.entries(r.incoming as Record<string, string | null>)) n[k] = x ?? orig[k]; return n; }); setDirty(false); if (r.draft) baseDraft.current = r.draft; setPage((p: any) => p && { ...p, unpublished: r.unpublished, updatedAt: r.updatedAt ?? p.updatedAt }); } } // eslint-disable-line @typescript-eslint/no-explicit-any
     catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
   };
   const act = async (action: "publish" | "unpublish" | "discard" | "submit" | "withdraw" | "request_changes", note?: string) => {
@@ -95,16 +105,18 @@ export default function PageEditor({ params }: { params: Promise<{ id: string }>
     setBusy(true);
     try {
       // Publishing or sending for review first saves what is on screen, so nothing typed is lost.
-      if ((action === "publish" || action === "submit") && !locked) await api(`/api/v1/admin/pages/${id}`, { method: "PUT", body: { draft: changedMap(), expectedUpdatedAt: page.updatedAt, expectedDraft: baseDraft.current } });
+      if ((action === "publish" || action === "submit") && !locked) { const r = await api(`/api/v1/admin/pages/${id}`, { method: "PUT", body: { draft: changedMap(), expectedUpdatedAt: page.updatedAt, expectedDraft: baseDraft.current } });
+        if (r.incoming) toast("Someone else also edited this page. Their changes to other texts were kept and published together with yours."); }
       await api(`/api/v1/admin/pages/${id}/publish`, { method: "POST", body: { action, ...(note ? { note } : {}) } });
       if (action !== "publish") { toast(MSG[action]); setAsk(false); setNote(""); await load(); return; }
-      if (action === "publish") { // connection check runs in the background, so publishing feels instant
+      if (action === "publish" && !page.preview) { // old way only (website reads from the CMS): check that connection. GitHub sites need no check.
         api(`/api/v1/admin/websites/${page.websiteId}/check`).then((c: { ok: boolean; label: string }[]) => {
           const bad = c.filter((x) => !x.ok && !/published/.test(x.label));
           if (bad.length) toast(`Published in the CMS, but the live website is not connected (${bad[0].label}). Open Website connection.`, true);
         }).catch(() => {});
       }
-      toast(action === "publish" ? "Published. It is now live on the website." : action === "unpublish" ? "Unpublished. The website shows its original text." : "Changes discarded");
+      if (action === "publish") announcePublish({ websiteId: page.websiteId, path: page.file || "index.html", what: `Page: ${page.title}`, pageId: page.id });
+      toast(action === "publish" ? "Published" : action === "unpublish" ? "Unpublished. The website shows its original text." : "Changes discarded");
       await load();
     } catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
   };
@@ -112,7 +124,10 @@ export default function PageEditor({ params }: { params: Promise<{ id: string }>
   if (!page) return <div className="skel" aria-busy="true"><div /><div /><div /></div>;
   const base = (page.website?.domain || "").replace(/\/$/, "");
   // Connected by GitHub: the preview comes from the repository through the CMS (sandboxed). Old way: the live website with its CMS script.
-  const src = page.preview ? page.preview : base ? `${base}/${page.file || "index.html"}?cms-edit=1` : "";
+  // Keep the first preview link: every reload of the page data brings a new link, which would restart the preview each time.
+  if (page.preview && previewUrl.current.id !== page.id) previewUrl.current = { id: page.id, url: page.preview };
+  const pv = previewUrl.current.id === page.id ? previewUrl.current.url : page.preview;
+  const src = pv ? pv + (rev ? (pv.includes("?") ? "&" : "?") + "r=" + rev : "") : base ? `${base}/${page.file || "index.html"}?cms-edit=1` : "";
   const isEdited = (f: Field) => (vals[f.key] ?? f.text) !== f.text;
   const onlyEdited = editedOnly ?? (canPub && rv.state === "WAITING");   // a reviewer starts with just the changed texts
   const shown = fields.filter((f) => (!onlyEdited || isEdited(f)) && (!q || (f.text + " " + (vals[f.key] ?? "")).toLowerCase().includes(q.toLowerCase())));
@@ -128,16 +143,16 @@ export default function PageEditor({ params }: { params: Promise<{ id: string }>
       <div className="head-actions">
         {!locked && <><button className="btn" disabled={!past.current.length} onClick={undo} title="Undo">↶ Undo</button>
         <button className="btn" disabled={!future.current.length} onClick={redo} title="Redo">↷ Redo</button></>}
-        {!locked && <button className="btn" disabled={busy || !dirty} onClick={() => save()} title="Ctrl+S">Save draft{dirty && unsaved ? <span className="btn-count">{unsaved}</span> : null}</button>}
+        {!locked && <button className="btn" disabled={busy || !dirty} onClick={() => save()} title={dirty ? "Save without publishing (Ctrl+S)" : "Nothing new to save"}>Save draft{dirty && unsaved ? <span className="btn-count">{unsaved}</span> : null}</button>}
         {canPub ? <>
-          <button className="btn orange" disabled={busy || (!dirty && !page.unpublished && page.status === "PUBLISHED")} onClick={() => act("publish")} title="Ctrl+Enter">{rv.state === "WAITING" ? "Approve & publish" : "Publish"}</button>
+          <button className="btn orange" disabled={busy || publishing} onClick={() => act("publish")} title={publishing ? "Your last publish is still on its way. One moment…" : !dirty && !page.unpublished && page.status === "PUBLISHED" ? "Everything is already live. Press to send it again." : "Put your changes on the website (Ctrl+Enter)"}>{publishing ? "Publishing…" : rv.state === "WAITING" ? "Approve & publish" : "Publish"}</button>
           {rv.state === "WAITING" && <button className="btn" disabled={busy} onClick={() => setAsk(true)}>Request changes</button>}
-          <button className="btn" disabled={busy || (!dirty && !page.unpublished)} onClick={() => (dirty ? load() : act("discard"))}>Discard changes</button>
+          <button className="btn" disabled={busy || (!dirty && !page.unpublished)} onClick={() => (dirty ? load() : act("discard"))} title={!dirty && !page.unpublished ? "No changes to undo" : "Go back to the last published version"}>Discard changes</button>
           {page.status === "PUBLISHED" && rv.state !== "WAITING" && <button className="btn danger" disabled={busy} onClick={() => act("unpublish")}>Unpublish</button>}
         </> : locked ? <>{rv.byMe && <button className="btn" disabled={busy} onClick={() => act("withdraw")}>Take back to edit</button>}</>
         : <>
           <button className="btn orange" disabled={busy || (!dirty && !page.unpublished)} onClick={() => act("submit")}>Send for review</button>
-          <button className="btn" disabled={busy || (!dirty && !page.unpublished)} onClick={() => (dirty ? load() : act("discard"))}>Discard changes</button>
+          <button className="btn" disabled={busy || (!dirty && !page.unpublished)} onClick={() => (dirty ? load() : act("discard"))} title={!dirty && !page.unpublished ? "No changes to undo" : "Go back to the last published version"}>Discard changes</button>
         </>}
       </div></div>
     {rv.state === "WAITING" && <div className="note-banner" role="note">
@@ -183,7 +198,7 @@ export default function PageEditor({ params }: { params: Promise<{ id: string }>
         {src ? (() => {
           const w = mode === "desktop" ? 1280 : mode === "tablet" ? 820 : 390; const scale = Math.min(1, boxW / w); const h = Math.round(boxH / scale);
           return (<div ref={box} style={{ height: "calc(100vh - 270px)", minHeight: 360, overflow: "hidden", borderRadius: 18, background: "#fff", display: "flex", justifyContent: "center" }}>
-            <iframe ref={frame} key={mode} src={src} title="Live preview of the page" onLoad={() => setReady(false)} {...(page.preview ? { sandbox: "allow-scripts" } : {})}
+            <iframe ref={frame} key={mode + rev} src={src} title="Live preview of the page" onLoad={() => setReady(false)} {...(page.preview ? { sandbox: "allow-scripts" } : {})}
               style={{ width: w, height: h, border: 0, transform: `scale(${scale})`, transformOrigin: "top center", flex: "none", background: "#fff" }} />
           </div>);
         })() : <div className="empty">Connect this website on the <Link href="/pages">Pages</Link> screen to see a live preview here.</div>}

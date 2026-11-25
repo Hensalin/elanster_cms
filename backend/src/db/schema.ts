@@ -251,3 +251,32 @@ export const notificationSeen = pgTable("notification_seen", {
   noteKey: text("note_key").notNull(),
   seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.userId, t.noteKey] })]);
+
+// A website being built in the CMS (from a template or by AI) before it is connected to GitHub and published.
+// `source` = what it was made from (template + answers, or the AI brief); `files` = the website's files (binary files are base64).
+export type DraftFile = { path: string; content: string; b64?: boolean };
+export const siteDrafts = pgTable("site_drafts", {
+  id: id(),
+  name: text("name").notNull(),
+  kind: text("kind").notNull(), // template | ai
+  source: jsonb("source").notNull().default(sql`'{}'::jsonb`),
+  files: jsonb("files").$type<DraftFile[]>().notNull().default(sql`'[]'::jsonb`),
+  websiteId: text("website_id").references(() => websites.id, { onDelete: "set null" }), // set once it is published
+  createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(), updatedAt: updatedAt(), deletedAt: deletedAt(),
+});
+
+// Template gallery activity: a row for every time a template is previewed (view) or turned into a draft (use). Drives "Trending" and "Best".
+export const templateEvents = pgTable("template_events", {
+  id: id(),
+  slug: text("slug").notNull(),
+  type: text("type").notNull(), // view | use
+  createdAt: createdAt(),
+});
+
+// Design observations about a Framer Inspiration Library reference (written by the AI from the reference's public page; kept so it is only done once).
+export const referenceAnalyses = pgTable("reference_analyses", {
+  slug: text("slug").primaryKey(),
+  analysis: jsonb("analysis").notNull().default(sql`'{}'::jsonb`),
+  createdAt: createdAt(),
+});

@@ -1,0 +1,118 @@
+{
+  "name": "Real Estate Bento",
+  "description": "Original clean light UI with rounded bento tiles design for real estate websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Homes and properties you will love",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "We help families and investors buy, sell and rent with honest advice and verified listings.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "For over a decade we have helped thousands of customers find the right property, with no hidden costs.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "properties",
+      "label": "Property types (one per line)",
+      "type": "list",
+      "default": "Apartments\nVillas\nPlots & Land\nCommercial Spaces\nRentals\nInvestment Properties",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "services_list",
+      "label": "Our services (one per line)",
+      "type": "list",
+      "default": "Property valuation\nLegal verification\nHome loan assistance\nSite visits arranged",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "sold",
+      "label": "Properties sold",
+      "type": "text",
+      "default": "800",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "clients",
+      "label": "Happy families",
+      "type": "text",
+      "default": "1000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years of experience",
+      "type": "text",
+      "default": "12",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "They found us the perfect home within our budget and handled everything.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Suresh & Latha",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#0369a1",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

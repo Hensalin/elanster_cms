@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, CheckCircle2, MessageSquareWarning, ShieldCheck, UserPlus, ChevronDown, Check, FileText, Globe, LayoutDashboard, LogOut, Moon, Plus, Search, Sun, Users, UserCog, History, Tags } from "lucide-react";
+import { Bell, CheckCircle2, MessageSquareWarning, ShieldCheck, UserPlus, ChevronDown, Check, FileText, Globe, LayoutDashboard, LogOut, Moon, Plus, Search, Sun, Users, UserCog, History, Tags, LayoutTemplate, Sparkles, FolderOpen, Lightbulb } from "lucide-react";
 import { api } from "./ui";
 import { useSite } from "./site";
 import { CommandPalette } from "./CommandPalette";
@@ -21,7 +21,7 @@ function useOutside(ref: React.RefObject<HTMLElement | null>, close: () => void,
   }, [on]); // eslint-disable-line
 }
 
-const PAGE_NAMES: [string, string][] = [["/content", "Content"], ["/pages", "Website pages"], ["/blogs", "Article"], ["/websites", "Websites"], ["/users", "Users"],
+const PAGE_NAMES: [string, string][] = [["/content", "Content"], ["/pages", "Website pages"], ["/blogs", "Article"], ["/websites", "Websites"], ["/templates", "Templates"], ["/ai", "Create with AI"], ["/inspiration", "Templates"], ["/drafts", "Drafts"], ["/users", "Users"],
   ["/activity", "Activity log"], ["/categories", "Categories"], ["/account", "My account"]];
 const pageName = (p: string) => p === "/" ? "Dashboard" : (PAGE_NAMES.find(([k]) => p.startsWith(k))?.[1] ?? "Dashboard");
 
@@ -59,7 +59,7 @@ export function Nav({ user }: { user: User }) {
   const items = [
     { href: "/", label: "Dashboard", icon: <LayoutDashboard size={16} />, key: "1" },
     { href: "/content", label: "Content", icon: <FileText size={16} />, key: "2" },
-    ...(isSuper ? [{ href: "/websites", label: "Websites", icon: <Globe size={16} />, key: "3" }, { href: "/users", label: "Users", icon: <Users size={16} />, key: "4" }] : []),
+    ...(isSuper ? [{ href: "/websites", label: "Websites", icon: <Globe size={16} />, key: "3" }, { href: "/templates", label: "Templates", icon: <LayoutTemplate size={16} />, key: "5" }, { href: "/ai", label: "Create with AI", icon: <Sparkles size={16} />, key: "6" }, { href: "/drafts", label: "Drafts", icon: <FolderOpen size={16} />, key: "7" }, { href: "/users", label: "Users", icon: <Users size={16} />, key: "4" }] : []),
   ];
   // Content also covers the older Pages / Blogs screens.
   const on = (h: string) => h === "/" ? path === "/" : h === "/content" ? ["/content", "/pages", "/blogs"].some((p) => path.startsWith(p)) : path.startsWith(h);

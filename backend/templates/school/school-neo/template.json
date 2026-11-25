@@ -1,0 +1,118 @@
+{
+  "name": "School Neo",
+  "description": "Original bold, colourful, thick outlines design for school websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Where curious minds grow into confident leaders",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "A caring school with experienced teachers, modern classrooms and a focus on every child's growth.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "We began with a simple goal: give every child a safe, joyful place to learn and discover their strengths.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "programs",
+      "label": "Programs (one per line)",
+      "type": "list",
+      "default": "Pre-Primary\nPrimary School\nMiddle School\nSenior Secondary\nSports & Arts\nComputer Lab",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "highlights",
+      "label": "Highlights (one per line)",
+      "type": "list",
+      "default": "Experienced, caring teachers\nSmart classrooms and labs\nSafe transport and campus\nRegular parent-teacher meetings",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "students",
+      "label": "Students",
+      "type": "text",
+      "default": "1200",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "teachers",
+      "label": "Teachers",
+      "type": "text",
+      "default": "60",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years of excellence",
+      "type": "text",
+      "default": "25",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "My child loves going to school every day. The teachers truly care.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Anita R., Parent",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#2563eb",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

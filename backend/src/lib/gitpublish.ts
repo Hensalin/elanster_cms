@@ -227,7 +227,7 @@ export async function gitPublish(websiteId: string, opts: { force?: string[]; wh
 
   // One run at a time per website. If something is published while a run is busy, it runs once more afterwards.
   const got = await db.execute(sql`UPDATE websites SET git_status = 'RUNNING', git_again = false, git_at = now()
-    WHERE id = ${websiteId} AND (git_status <> 'RUNNING' OR git_at < now() - interval '90 seconds') RETURNING id`);
+    WHERE id = ${websiteId} AND (git_status <> 'RUNNING' OR git_at < now() - interval '50 seconds') RETURNING id`);   // a run that died (e.g. the server restarted) frees the website after 50 s
   const rowsGot = (got as unknown as { rows: unknown[] }).rows;
   if (!rowsGot.length) { await db.update(schema.websites).set({ gitAgain: true }).where(eq(schema.websites.id, websiteId)); return { status: "SKIPPED", message: "Another publish is running; this change will follow it", files: 0 }; }
 
@@ -277,11 +277,12 @@ export function gitAfter(websiteId: string, why: string) {
       const [s] = await db.select({ repo: schema.websites.gitRepo }).from(schema.websites).where(eq(schema.websites.id, websiteId));
       if (!s?.repo) return;
       let r = await gitPublish(websiteId, { why });
-      for (let i = 0; r.status === "SKIPPED" && /running/i.test(r.message) && i < 10; i++) {
+      for (let i = 0; r.status === "SKIPPED" && /running/i.test(r.message) && i < 15; i++) {   // waits up to 60 s, longer than a stuck run can block
         await new Promise((ok) => setTimeout(ok, 4000));
-        const [w] = await db.select({ status: schema.websites.gitStatus, again: schema.websites.gitAgain }).from(schema.websites).where(eq(schema.websites.id, websiteId));
-        if (w?.status === "RUNNING") continue;
-        if (!w?.again) return;                       // the other run already included this change
+        const [w] = await db.select({ status: schema.websites.gitStatus, again: schema.websites.gitAgain, at: schema.websites.gitAt }).from(schema.websites).where(eq(schema.websites.id, websiteId));
+        const stuck = w?.status === "RUNNING" && (!w.at || Date.now() - +new Date(w.at) > 50_000);   // that run died: take over
+        if (w?.status === "RUNNING" && !stuck) continue;
+        if (!stuck && !w?.again) return;             // the other run already included this change
         r = await gitPublish(websiteId, { why });
       }
     } catch (e) { console.error("git publish failed", e); }

@@ -1,0 +1,118 @@
+{
+  "name": "Photography Aurora",
+  "description": "Original dark, glowing, glass cards design for photography websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Photography that tells your story",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "Weddings, portraits, events and brands, captured with an artist's eye.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "I started with a single camera and a love for real moments. Today our team captures stories across the country.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "shoots",
+      "label": "Photography types (one per line)",
+      "type": "list",
+      "default": "Weddings\nPortraits\nEvents\nProduct & Brand\nMaternity & Newborn\nTravel & Lifestyle",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "packages",
+      "label": "Packages (one per line)",
+      "type": "list",
+      "default": "Mini shoot \u2014 1 hour\nHalf day \u2014 4 hours\nFull day \u2014 unlimited",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "shoots_count",
+      "label": "Shoots completed",
+      "type": "text",
+      "default": "900",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years behind the lens",
+      "type": "text",
+      "default": "10",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "awards",
+      "label": "Awards",
+      "type": "text",
+      "default": "14",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "The photos were beyond our expectations. Every moment was captured.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Divya & Sam",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#111827",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

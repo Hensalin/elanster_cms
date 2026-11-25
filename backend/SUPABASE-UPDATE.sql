@@ -82,3 +82,33 @@ CREATE TABLE IF NOT EXISTS notification_seen (
   seen_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, note_key)
 );
+
+-- Website drafts: sites built from a template or with AI, before they are connected to GitHub
+CREATE TABLE IF NOT EXISTS site_drafts (
+  id text PRIMARY KEY,
+  name text NOT NULL,
+  kind text NOT NULL,
+  source jsonb NOT NULL DEFAULT '{}'::jsonb,
+  files jsonb NOT NULL DEFAULT '[]'::jsonb,
+  website_id text REFERENCES websites(id) ON DELETE SET NULL,
+  created_by text REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz
+);
+
+-- Template gallery activity (trending / best)
+CREATE TABLE IF NOT EXISTS template_events (
+  id text PRIMARY KEY,
+  slug text NOT NULL,
+  type text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS template_events_slug_idx ON template_events (slug, created_at);
+
+-- Framer Inspiration Library: saved design observations
+CREATE TABLE IF NOT EXISTS reference_analyses (
+  slug text PRIMARY KEY,
+  analysis jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);

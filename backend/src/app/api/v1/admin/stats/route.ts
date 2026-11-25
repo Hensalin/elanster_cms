@@ -20,7 +20,7 @@ export const GET = admin(async (req, _c, user) => {
     db.query.blogs.findMany({ where: blogWhere(), orderBy: desc(schema.blogs.updatedAt), limit: 5, columns: lite, with: withSite }),
     db.query.blogs.findMany({ where: blogWhere(eq(schema.blogs.status, "PUBLISHED")), orderBy: desc(schema.blogs.publishedAt), limit: 30, columns: lite, with: withSite }),
     db.query.activityLogs.findMany({ where: user.role === "SUPER_ADMIN" && !focused ? or(isNull(schema.activityLogs.websiteId), inArray(schema.activityLogs.websiteId, sites)) : inArray(schema.activityLogs.websiteId, sites), orderBy: desc(schema.activityLogs.createdAt), limit: 25, with: { user: { columns: { name: true } } } }),
-    isSuper ? Promise.resolve([{ n: 1 }]) : db.select({ n: count() }).from(schema.websiteUsers).where(and(eq(schema.websiteUsers.userId, user.id), eq(schema.websiteUsers.role, "WEBSITE_ADMIN"))),
+    isSuper ? Promise.resolve([{ n: 1 }]) : user.role === "EDITOR" ? Promise.resolve([{ n: 0 }]) : db.select({ n: count() }).from(schema.websiteUsers).where(and(eq(schema.websiteUsers.userId, user.id), eq(schema.websiteUsers.role, "WEBSITE_ADMIN"))),
     db.query.blogs.findMany({ where: blogWhere(eq(schema.blogs.status, "IN_REVIEW")), orderBy: desc(schema.blogs.updatedAt), limit: 8, columns: lite, with: { ...withSite, author: { columns: { name: true } } } }),
     db.query.blogs.findMany({ where: blogWhere(eq(schema.blogs.authorId, user.id), inArray(schema.blogs.status, ["DRAFT", "IN_REVIEW"])), orderBy: desc(schema.blogs.updatedAt), limit: 16, columns: lite, with: withSite }),
     isSuper ? db.select({ active: schema.users.active, n: count() }).from(schema.users).where(isNull(schema.users.deletedAt)).groupBy(schema.users.active) : Promise.resolve([]),

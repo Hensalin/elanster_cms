@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Properties — {{site_name}}</title><meta name="description" content="{{tagline}}">
+<link rel="stylesheet" href="css/style.css"></head><body>
+<header><div class="wrap"><nav><a class="brand" href="index.html">{{site_name}}</a><ul><li><a href="index.html">Home</a></li><li><a href="about.html">About</a></li><li><a href="services.html">Properties</a></li><li><a class="cta" href="contact.html">Schedule a visit</a></li></ul><button class="menu" aria-label="Menu">☰</button></nav></div></header>
+<section><div class="wrap"><span class="eyebrow">What we offer</span><h2>Properties for every budget</h2><p class="lead">Verified listings and transparent pricing.</p><div class="grid3">{{#each properties}}<div class="fcard reveal"><h3>{{this}}</h3><p>Designed with care, delivered with quality.</p></div>{{/each}}</div></div></section><section class="ctaband"><div class="wrap"><h2>Ready to find your home?</h2><p class="lead" style="margin:0 auto;color:inherit;opacity:.85">Talk to our advisors today.</p><div class="btns" style="justify-content:center"><a class="btn pri" href="contact.html">Schedule a visit</a></div></div></section>
+<footer><div class="wrap"><div class="fg"><div><b>{{site_name}}</b><p>{{tagline}}</p></div><div><b>Explore</b><p><a href="about.html">About</a><br><a href="services.html">Properties</a><br><a href="contact.html">Contact</a></p></div><div><b>Contact</b><p>{{address}}<br>{{phone}}<br>{{email}}</p></div></div>
+<div class="copy">© {{year}} {{site_name}}. All rights reserved.</div></div></footer>
+<script src="js/main.js"></script></body></html>

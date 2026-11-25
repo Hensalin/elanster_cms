@@ -1,0 +1,118 @@
+{
+  "name": "Business Editorial",
+  "description": "Original light, elegant serif, magazine-like design for business websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Reliable service you can trust",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "about_short",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "We are a local business focused on quality, honest pricing and happy customers.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About your business",
+      "type": "textarea",
+      "default": "Our business started with a simple idea: do great work and treat people well. Today we serve customers across the region with the same care.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "services",
+      "label": "Services (one per line)",
+      "type": "list",
+      "default": "Consulting\nInstallation\nMaintenance\nTraining\nCustom Projects\nSupport",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "strengths",
+      "label": "Why choose you (one per line)",
+      "type": "list",
+      "default": "Transparent pricing\nExperienced team\nOn-time delivery\nFriendly after-sales support",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years in business",
+      "type": "text",
+      "default": "10",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "customers",
+      "label": "Number of customers",
+      "type": "text",
+      "default": "500",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "projects",
+      "label": "Projects completed",
+      "type": "text",
+      "default": "1200",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Customer testimonial",
+      "type": "text",
+      "default": "Professional, friendly and always on time. Highly recommended.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Ravi K., Customer",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#065f46",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

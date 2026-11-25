@@ -1,0 +1,118 @@
+{
+  "name": "Clinic Minimal",
+  "description": "Original airy white, thin lines, calm and modern design for clinic websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Compassionate care for you and your family",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "Experienced doctors, modern equipment and a friendly team, all in one place.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "Our clinic was founded to make quality healthcare simple, affordable and close to home.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "treatments",
+      "label": "Treatments (one per line)",
+      "type": "list",
+      "default": "General Medicine\nPediatrics\nDental Care\nWomen's Health\nDiagnostics & Lab\nPhysiotherapy",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "timings",
+      "label": "Clinic timings (one per line)",
+      "type": "list",
+      "default": "Mon\u2013Sat \u2014 9:00 AM to 8:00 PM\nSunday \u2014 10:00 AM to 2:00 PM\nEmergency \u2014 24/7",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "patients",
+      "label": "Patients treated",
+      "type": "text",
+      "default": "15000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "doctors",
+      "label": "Specialist doctors",
+      "type": "text",
+      "default": "12",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years of care",
+      "type": "text",
+      "default": "15",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "The doctors listened carefully and explained everything clearly.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Meera S., Patient",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#0d9488",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

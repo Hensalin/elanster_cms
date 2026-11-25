@@ -1,0 +1,118 @@
+{
+  "name": "Event Management Aurora",
+  "description": "Original dark, glowing, glass cards design for event management websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Corporate events and celebrations done right",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "From conferences to concerts, we plan and run events that people remember.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "Our team has produced hundreds of events, big and small, always on time and on budget.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "event_types",
+      "label": "Event types (one per line)",
+      "type": "list",
+      "default": "Corporate Conferences\nBirthday Parties\nProduct Launches\nConcerts & Shows\nExhibitions\nTeam Offsites",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "included",
+      "label": "What is included (one per line)",
+      "type": "list",
+      "default": "Concept and planning\nVenue and vendors\nStage, sound and lights\nOn-site management",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "events_count",
+      "label": "Events delivered",
+      "type": "text",
+      "default": "700",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "clients",
+      "label": "Corporate clients",
+      "type": "text",
+      "default": "120",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years of experience",
+      "type": "text",
+      "default": "12",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "Our annual conference ran flawlessly. Highly professional team.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Rahul J., HR Director",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#e11d48",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

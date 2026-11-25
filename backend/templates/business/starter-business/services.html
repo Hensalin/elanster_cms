@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Services — {{site_name}}</title>
+<meta name="description" content="{{tagline}}">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header><div class="wrap"><nav>
+<a class="brand" href="index.html">{{site_name}}</a>
+<ul><li><a href="index.html">Home</a></li><li><a href="about.html">About</a></li><li><a href="services.html">Services</a></li><li><a href="contact.html">Contact</a></li></ul>
+</nav></div></header>
+<section><div class="wrap"><h2>Our services</h2><div class="grid">{{#each services}}<div class="card"><h3>{{this}}</h3></div>{{/each}}</div></div></section>
+<footer><div class="wrap"><p>© {{year}} {{site_name}}. All rights reserved.</p><p>{{phone}} · {{email}}</p></div></footer>
+</body>
+</html>

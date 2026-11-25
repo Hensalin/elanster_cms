@@ -1,0 +1,11 @@
+{
+  "name": "Shop Homepage",
+  "description": "Online-shop style product grid homepage.",
+  "source": {
+    "name": "Start Bootstrap \u2014 shop-homepage",
+    "url": "https://github.com/StartBootstrap/startbootstrap-shop-homepage",
+    "license": "MIT",
+    "note": "Keep LICENSE-MIT.txt with the site."
+  },
+  "questions": []
+}

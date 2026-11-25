@@ -1,0 +1,118 @@
+{
+  "name": "Agriculture Bento",
+  "description": "Original clean light UI with rounded bento tiles design for agriculture websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Fresh, natural produce straight from our farms",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "We grow and supply high-quality produce with sustainable farming you can trust.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "Generations of farming experience, combined with modern methods, give you fresh and healthy food.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "products",
+      "label": "Our products (one per line)",
+      "type": "list",
+      "default": "Organic Vegetables\nFresh Fruits\nGrains & Pulses\nDairy Products\nSpices\nFarm Inputs",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "values",
+      "label": "Our values (one per line)",
+      "type": "list",
+      "default": "100% natural farming\nFair prices for farmers\nFresh delivery\nSustainable practices",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "farmers",
+      "label": "Farmers supported",
+      "type": "text",
+      "default": "400",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "acres",
+      "label": "Acres cultivated",
+      "type": "text",
+      "default": "1200",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years of farming",
+      "type": "text",
+      "default": "30",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "The freshest vegetables we have ever bought. You can taste the difference.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Lakshmi N., Customer",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#65a30d",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

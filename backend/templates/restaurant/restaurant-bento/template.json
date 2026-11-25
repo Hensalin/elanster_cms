@@ -1,0 +1,118 @@
+{
+  "name": "Restaurant Bento",
+  "description": "Original clean light UI with rounded bento tiles design for restaurant websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Food made with love, served with a smile",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "Fresh ingredients, family recipes and a warm place to enjoy every meal.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "What began as a small family kitchen has grown into a place where friends and families gather to share good food.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "dishes",
+      "label": "Signature dishes (one per line)",
+      "type": "list",
+      "default": "Butter Chicken\nPaneer Tikka\nBiryani\nFresh Salads\nDesserts\nChef's Special",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "hours",
+      "label": "Opening hours (one per line)",
+      "type": "list",
+      "default": "Lunch \u2014 12:00 PM to 3:30 PM\nDinner \u2014 7:00 PM to 11:30 PM\nWeekend brunch \u2014 10:00 AM",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "dishes_count",
+      "label": "Dishes on the menu",
+      "type": "text",
+      "default": "80",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "guests",
+      "label": "Happy guests",
+      "type": "text",
+      "default": "50000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years serving",
+      "type": "text",
+      "default": "12",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "The best meal we have had in years. Great food and wonderful service.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Karan M., Guest",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#dc2626",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

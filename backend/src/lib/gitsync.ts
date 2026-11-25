@@ -48,7 +48,7 @@ export function readArticle(path: string, html: string): FoundArticle | null {
   // cover: og:image, else the first picture between the title and the article text
   const before = h1 && art ? main.slice(main.indexOf(h1), main.indexOf(art)) : "";
   const coverTag = /<img\b[^>]*>/i.exec(before)?.[0] ?? "";
-  const image = meta(html, "property", "og:image") || (/\bsrc=["']([^"']+)["']/i.exec(coverTag)?.[1] ?? "") || null;
+  const image = (/\bsrc=["']([^"']+)["']/i.exec(coverTag)?.[1] ?? "") || meta(html, "property", "og:image") || null;   // the picture in the repo first
   const alt = decode(/\balt=["']([^"']*)["']/i.exec(coverTag)?.[1] ?? "");
   const head = art ? main.slice(0, main.indexOf(art)) : main.slice(0, 6000);   // the label sits near the title (before or after it)
   const tagEl = /<(?:span|small|em|a|p)\b[^>]*class=["'][^"']*(?:^|[\s_-])(?:tag|category|cat|badge)(?:$|[\s_"'-])[^"']*["'][^>]*>([^<]{2,40})</i.exec(head.slice(head.search(/<main\b/i) >= 0 ? head.search(/<main\b/i) : 0))?.[1];
@@ -132,7 +132,10 @@ export async function syncFromGit(websiteId: string, userId: string | null) {
         if (a.image) {
           try {
             let buf: Buffer | null = null;
-            if (/^https?:\/\//i.test(a.image)) { const r = await safeFetch(a.image, { maxBytes: 8_000_000, timeoutMs: 12000 }); buf = r.ok ? r.buf : null; }
+            // A full address that points at a file in this repo (e.g. the site's own og:image) is read from the repo.
+            const own = /^https?:\/\/[^/]+\/(.+)$/i.exec(a.image)?.[1]?.split("?")[0];
+            if (own && blob.has(decodeURIComponent(own))) buf = await readFile(repo, decodeURIComponent(own), head.commit);
+            else if (/^https?:\/\//i.test(a.image)) { const r = await safeFetch(a.image, { maxBytes: 8_000_000, timeoutMs: 12000 }); buf = r.ok ? r.buf : null; }
             else { const p = a.image.startsWith("/") ? a.image.slice(1) : resolve(path, a.image); buf = await readFile(repo, p.split("?")[0], head.commit); }
             const type = buf ? sniffImage(buf) : null;
             if (buf && type) featuredImageId = (await db.insert(schema.media).values({ websiteId, filename: a.slug.slice(0, 60) + ".jpg", originalName: a.slug.slice(0, 60) + ".jpg",

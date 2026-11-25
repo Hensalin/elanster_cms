@@ -1,0 +1,11 @@
+{
+  "name": "Clean Blog",
+  "description": "Minimal multi-page blog.",
+  "source": {
+    "name": "Start Bootstrap \u2014 clean-blog",
+    "url": "https://github.com/StartBootstrap/startbootstrap-clean-blog",
+    "license": "MIT",
+    "note": "Keep LICENSE-MIT.txt with the site."
+  },
+  "questions": []
+}

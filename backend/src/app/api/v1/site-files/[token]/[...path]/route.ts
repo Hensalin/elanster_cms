@@ -18,14 +18,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
   const [site] = await db.select({ repo: schema.websites.gitRepo, branch: schema.websites.gitBranch }).from(schema.websites).where(eq(schema.websites.id, id));
   if (!site?.repo) return new Response("Not found", { status: 404 });
   const key = `${site.repo}@${site.branch}:${file}`; const hit = cache.get(key);
+  const page = /\.html?$/i.test(file);   // pages are always read fresh, so the preview shows what was just published
   let buf: Buffer | null;
-  if (hit && Date.now() - hit.at < 60_000) buf = hit.buf;
+  if (hit && !page && Date.now() - hit.at < 60_000) buf = hit.buf;
   else { try { buf = await readFile(site.repo, file, site.branch); } catch { return new Response("Could not read the file from GitHub", { status: 502 }); }
     cache.set(key, { at: Date.now(), buf }); if (cache.size > 400) cache.delete(cache.keys().next().value!); }
   if (!buf) return new Response("Not found", { status: 404 });
   const ext = (/\.([a-z0-9]+)$/i.exec(file)?.[1] ?? "").toLowerCase();
   const base = `/api/v1/site-files/${token}/`;
-  const headers: Record<string, string> = { "Content-Type": TYPES[ext] ?? "application/octet-stream", "Cache-Control": "private, max-age=60",
+  const headers: Record<string, string> = { "Content-Type": TYPES[ext] ?? "application/octet-stream", "Cache-Control": page ? "no-store" : "private, max-age=60",
     "Access-Control-Allow-Origin": "*", "X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer" };
   if (ext === "html" || ext === "htm") {
     const slug = new URL(req.url).searchParams.get("slug") ?? "";

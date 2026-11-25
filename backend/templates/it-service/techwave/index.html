@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home — {{site_name}}</title><meta name="description" content="{{tagline}}">
+<link rel="stylesheet" href="css/style.css"></head><body>
+<header><div class="wrap"><nav><a class="brand" href="index.html">{{site_name}}</a>
+<ul><li><a href="index.html">Home</a></li><li><a href="about.html">About</a></li><li><a href="services.html">Services</a></li><li><a class="cta" href="contact.html">Get a quote</a></li></ul><button class="menu" aria-label="Menu">☰</button></nav></div></header>
+
+<div class="hero"><div class="wrap"><span class="eyebrow" style="color:#fff;opacity:.8">IT solutions</span>
+<h1>{{tagline}}</h1><p>{{about_short}}</p><a class="btn" href="contact.html">Get a free quote</a><a class="btn ghost" href="services.html">Our services</a></div></div>
+<section><div class="wrap"><span class="eyebrow">What we do</span><h2>Services built for growth</h2>
+<div class="grid">{{#each services}}<div class="card reveal"><div class="dot">⚡</div><h3>{{this}}</h3><p style="color:#64748b">Reliable, secure and scalable delivery.</p></div>{{/each}}</div></div></section>
+<section class="alt"><div class="wrap stats"><div class="stat reveal"><b>{{years}}+</b>Years of experience</div><div class="stat reveal"><b>{{clients}}+</b>Happy clients</div><div class="stat reveal"><b>{{projects}}+</b>Projects delivered</div></div></section>
+<section><div class="wrap"><span class="eyebrow">Technology</span><h2>Our tech stack</h2>
+<div class="grid">{{#each tech_stack}}<div class="card reveal"><h3>{{this}}</h3></div>{{/each}}</div></div></section>
+<footer><div class="wrap"><div class="grid"><div><b>{{site_name}}</b><p>{{tagline}}</p></div>
+<div><b>Contact</b><p>{{address}}<br>{{phone}}<br>{{email}}</p></div></div>
+<div class="copy">© {{year}} {{site_name}}. All rights reserved.</div></div></footer>
+<script src="js/main.js"></script></body></html>

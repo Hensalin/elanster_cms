@@ -1,0 +1,11 @@
+{
+  "name": "Modern Business",
+  "description": "Multi-page corporate site: home, about, services, pricing, FAQ, contact, blog.",
+  "source": {
+    "name": "Start Bootstrap \u2014 modern-business",
+    "url": "https://github.com/StartBootstrap/startbootstrap-modern-business",
+    "license": "MIT",
+    "note": "Keep LICENSE-MIT.txt with the site."
+  },
+  "questions": []
+}

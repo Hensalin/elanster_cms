@@ -1,0 +1,118 @@
+{
+  "name": "NGO Sunrise",
+  "description": "Original warm gradient tiles and friendly colour design for ngo websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Small acts of kindness, big change for communities",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "We work with families and communities to provide education, healthcare and hope.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "Our organisation was founded by volunteers who believed every person deserves dignity and opportunity.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "causes",
+      "label": "Our causes (one per line)",
+      "type": "list",
+      "default": "Education for Children\nHealthcare Camps\nFood & Nutrition\nWomen Empowerment\nClean Water\nDisaster Relief",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "ways",
+      "label": "Ways to help (one per line)",
+      "type": "list",
+      "default": "Donate\nVolunteer with us\nSponsor a child\nSpread the word",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "lives",
+      "label": "Lives touched",
+      "type": "text",
+      "default": "25000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "volunteers",
+      "label": "Volunteers",
+      "type": "text",
+      "default": "300",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years of service",
+      "type": "text",
+      "default": "10",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "Their work changed our village. We are grateful beyond words.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Village elder, Beneficiary",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#16a34a",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

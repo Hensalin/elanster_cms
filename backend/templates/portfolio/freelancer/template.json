@@ -1,0 +1,11 @@
+{
+  "name": "Freelancer",
+  "description": "Portfolio for freelancers with work gallery and about.",
+  "source": {
+    "name": "Start Bootstrap \u2014 freelancer",
+    "url": "https://github.com/StartBootstrap/startbootstrap-freelancer",
+    "license": "MIT",
+    "note": "Keep LICENSE-MIT.txt with the site."
+  },
+  "questions": []
+}

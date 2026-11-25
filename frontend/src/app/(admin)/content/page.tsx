@@ -2,6 +2,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Image as ImageIcon, ArrowDown, ArrowUp, ExternalLink, FileText, Link2, Newspaper, Plus, RefreshCw, Search, X } from "lucide-react";
+import { announcePublish } from "@/components/PublishProgress";
 import { api, fmt, useToast } from "@/components/ui";
 import { useSite } from "@/components/site";
 import { BlogEditor } from "@/components/BlogEditor";
@@ -100,7 +101,7 @@ function ContentScreen() {
   const openRow = (r: Row) => kind === "pages" ? router.push(`/pages/${r.id}`) : setOpen({ kind, id: r.id, title: r.title });
   const quick = async (r: Row, action: "publish" | "unpublish") => {
     if (action === "unpublish" && !confirm(`Take “${r.title}” off the website?`)) return;
-    try { await api(`/api/v1/admin/${kind}/${r.id}/publish`, { method: "POST", body: { action } }); toast(action === "publish" ? `“${r.title}” is live` : `“${r.title}” taken off the website`); loadRef.current(); }
+    try { await api(`/api/v1/admin/${kind}/${r.id}/publish`, { method: "POST", body: { action } }); if (action === "publish" || action === "unpublish") announcePublish({ websiteId: r.websiteId, ...(kind === "blogs" ? { article: action === "publish" ? r.slug : undefined } : { path: undefined }), what: `${kind === "blogs" ? "Article" : "Page"}: ${r.title}` }); toast(action === "publish" ? `“${r.title}” is live` : `“${r.title}” taken off the website`); loadRef.current(); }
     catch (e) { toast((e as Error).message, true); }
   };
   const siteUrl = open ? `/${open.kind === "pages" ? "pages" : "blogs"}/${open.id}` : "";

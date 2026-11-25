@@ -1,0 +1,118 @@
+{
+  "name": "Construction Bento",
+  "description": "Original clean light UI with rounded bento tiles design for construction websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "We build homes and spaces that stand the test of time",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "Residential and commercial construction delivered on time, on budget and to a high standard.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "For years we have turned plans into landmarks, with quality materials and skilled craftsmen.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "services",
+      "label": "Services (one per line)",
+      "type": "list",
+      "default": "Residential Construction\nCommercial Buildings\nRenovation\nInterior Fit-outs\nArchitecture & Design\nProject Management",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "promises",
+      "label": "Our promises (one per line)",
+      "type": "list",
+      "default": "Fixed, transparent pricing\nOn-time handover\nQuality materials\nSafety first",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "projects",
+      "label": "Projects completed",
+      "type": "text",
+      "default": "250",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "engineers",
+      "label": "Engineers & crew",
+      "type": "text",
+      "default": "80",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years of experience",
+      "type": "text",
+      "default": "18",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "They delivered our home before the deadline, with excellent quality.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Mahesh P., Homeowner",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#ca8a04",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "name": "Gym & Fitness Midnight",
+  "description": "Original deep navy with glowing accents and a floating card design for gym & fitness websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Train hard. Feel great. Live better.",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "Modern equipment, expert trainers and a motivating community to help you reach your goals.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "We built a gym where beginners feel welcome and athletes feel challenged.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "classes",
+      "label": "Classes (one per line)",
+      "type": "list",
+      "default": "Strength Training\nCardio & HIIT\nYoga\nZumba\nCrossFit\nPersonal Training",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "plans",
+      "label": "Membership plans (one per line)",
+      "type": "list",
+      "default": "Monthly \u2014 \u20b91,499\nQuarterly \u2014 \u20b93,999\nYearly \u2014 \u20b911,999",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "members",
+      "label": "Active members",
+      "type": "text",
+      "default": "900",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "trainers",
+      "label": "Certified trainers",
+      "type": "text",
+      "default": "15",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years open",
+      "type": "text",
+      "default": "8",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "I lost 12 kg in four months. The trainers keep you motivated.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Rohit D., Member",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#f97316",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

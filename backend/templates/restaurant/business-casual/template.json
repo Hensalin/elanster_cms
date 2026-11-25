@@ -1,0 +1,11 @@
+{
+  "name": "Business Casual",
+  "description": "Warm multi-page site for caf\u00e9s, restaurants and shops (home, about, products, store).",
+  "source": {
+    "name": "Start Bootstrap \u2014 business-casual",
+    "url": "https://github.com/StartBootstrap/startbootstrap-business-casual",
+    "license": "MIT",
+    "note": "Keep LICENSE-MIT.txt with the site."
+  },
+  "questions": []
+}

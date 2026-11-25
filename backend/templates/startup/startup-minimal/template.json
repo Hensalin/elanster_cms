@@ -1,0 +1,118 @@
+{
+  "name": "Startup / SaaS Minimal",
+  "description": "Original airy white, thin lines, calm and modern design for startup / saas websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "The simpler way to run your business",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "One powerful platform to manage your work, your team and your customers.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "We are building the tools we always wished we had, simple, fast and made for growing teams.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "features",
+      "label": "Features (one per line)",
+      "type": "list",
+      "default": "Smart Dashboard\nTeam Collaboration\nAutomation\nAnalytics & Reports\nIntegrations\nBank-grade Security",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "benefits",
+      "label": "Benefits (one per line)",
+      "type": "list",
+      "default": "Set up in minutes\nNo credit card needed\nCancel any time\nFriendly human support",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "users",
+      "label": "Active users",
+      "type": "text",
+      "default": "10000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "countries",
+      "label": "Countries",
+      "type": "text",
+      "default": "40",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "uptime",
+      "label": "Uptime %",
+      "type": "text",
+      "default": "99.9",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "It replaced four different tools for us. Our team is far more productive.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Anil G., Founder",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#6366f1",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

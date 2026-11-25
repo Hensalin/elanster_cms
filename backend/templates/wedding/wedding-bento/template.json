@@ -1,0 +1,118 @@
+{
+  "name": "Wedding Planner Bento",
+  "description": "Original clean light UI with rounded bento tiles design for wedding planner websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "We turn your wedding dreams into reality",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "intro",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "From venue to d\u00e9cor to the last dance, we plan every detail so you can enjoy every moment.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About you",
+      "type": "textarea",
+      "default": "We are a team of planners and designers who love creating unforgettable celebrations.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "services",
+      "label": "Services (one per line)",
+      "type": "list",
+      "default": "Full Wedding Planning\nVenue Selection\nD\u00e9cor & Mandap\nCatering\nPhotography\nGuest Management",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "packages",
+      "label": "Packages (one per line)",
+      "type": "list",
+      "default": "Essential \u2014 up to 100 guests\nPremium \u2014 up to 300 guests\nRoyal \u2014 destination wedding",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "weddings",
+      "label": "Weddings planned",
+      "type": "text",
+      "default": "400",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years of experience",
+      "type": "text",
+      "default": "9",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "cities",
+      "label": "Cities covered",
+      "type": "text",
+      "default": "12",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Testimonial",
+      "type": "text",
+      "default": "Everything was perfect. We could just enjoy our wedding.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Neha & Arjun",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#be185d",
+      "required": false,
+      "help": ""
+    }
+  ]
+}

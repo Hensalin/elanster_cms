@@ -14,7 +14,7 @@ export default function Account() {
     try { await api("/api/v1/admin/account", { method: "PATCH", body: { name: f.name, email: f.email, currentPassword: f.currentPassword, newPassword: f.newPassword } }); toast(f.newPassword ? "Saved. Use your new password next time you sign in." : "Saved"); setF({ ...f, currentPassword: "", newPassword: "", confirm: "" }); }
     catch (x) { toast((x as Error).message, true); } finally { setBusy(false); }
   }
-  return (<>
+  return (<div className="page-center">
     <div className="head"><div><h1>My account</h1><p>Your name, email and password. {role && <span className="role-chip">{role === "SUPER_ADMIN" ? "Super Admin" : role === "WEBSITE_ADMIN" ? "Website Admin" : "Editor"}</span>}</p></div></div>
     <form className="card narrow" onSubmit={save}>
       <div className="field"><label htmlFor="an">Full name</label><input id="an" type="text" required autoComplete="name" value={f.name} onChange={set("name")} /></div>
@@ -25,5 +25,5 @@ export default function Account() {
       <hr className="sep" />
       <div className="field"><label htmlFor="cp">Current password (required to save)</label><input id="cp" type="password" required autoComplete="current-password" value={f.currentPassword} onChange={set("currentPassword")} /></div>
       <button className="btn dark" disabled={busy}>{busy ? "Saving…" : "Save changes"}</button>
-    </form>{el}</>);
+    </form>{el}</div>);
 }

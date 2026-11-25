@@ -24,7 +24,7 @@ async function buildNotes(user: User) {
   const isSuper = user.role === "SUPER_ADMIN";
   // A Super Admin publishes for every website that still exists.
   const everySite = isSuper ? (await db.select({ id: schema.websites.id }).from(schema.websites).where(isNull(schema.websites.deletedAt))).map((w) => w.id) : all;
-  const publishFor = isSuper ? everySite : (await db.select({ id: schema.websiteUsers.websiteId }).from(schema.websiteUsers)
+  const publishFor = isSuper ? everySite : user.role === "EDITOR" ? [] : (await db.select({ id: schema.websiteUsers.websiteId }).from(schema.websiteUsers)
     .where(and(eq(schema.websiteUsers.userId, user.id), eq(schema.websiteUsers.role, "WEBSITE_ADMIN")))).map((r) => r.id).filter((id) => all.includes(id));
 
   if (isSuper) {

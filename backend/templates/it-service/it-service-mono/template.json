@@ -1,0 +1,118 @@
+{
+  "name": "IT Service Mono",
+  "description": "Original black and white grid, sharp and architectural design for it service websites: animated hero, sections, stats, testimonial and contact page.",
+  "questions": [
+    {
+      "key": "tagline",
+      "label": "Headline",
+      "type": "text",
+      "default": "Technology that moves your business forward",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "about_short",
+      "label": "Short intro",
+      "type": "textarea",
+      "default": "We design, build and support software, cloud and IT systems for growing companies.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "about",
+      "label": "About your company",
+      "type": "textarea",
+      "default": "We are a team of engineers and designers who turn ideas into dependable digital products. From websites to cloud infrastructure, we deliver on time and support you after launch.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "services",
+      "label": "Services (one per line)",
+      "type": "list",
+      "default": "Web Development\nMobile Apps\nCloud & DevOps\nCyber Security\nIT Support\nUI/UX Design",
+      "required": true,
+      "help": ""
+    },
+    {
+      "key": "strengths",
+      "label": "Why choose you (one per line)",
+      "type": "list",
+      "default": "Senior engineers on every project\nFixed prices, no surprises\n24/7 support after launch\nSecurity built in from day one",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "years",
+      "label": "Years of experience",
+      "type": "text",
+      "default": "8",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "clients",
+      "label": "Number of clients",
+      "type": "text",
+      "default": "120",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "projects",
+      "label": "Projects delivered",
+      "type": "text",
+      "default": "300",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial",
+      "label": "Client testimonial",
+      "type": "text",
+      "default": "They delivered ahead of schedule and the quality was outstanding.",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "testimonial_by",
+      "label": "Testimonial by",
+      "type": "text",
+      "default": "Priya S., Operations Head",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "type": "text",
+      "default": "Your street, your city",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "type": "text",
+      "default": "+91 00000 00000",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "text",
+      "default": "hello@example.com",
+      "required": false,
+      "help": ""
+    },
+    {
+      "key": "primary_color",
+      "label": "Main colour",
+      "type": "color",
+      "default": "#38bdf8",
+      "required": false,
+      "help": ""
+    }
+  ]
+}
