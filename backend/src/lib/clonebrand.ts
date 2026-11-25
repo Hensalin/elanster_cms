@@ -53,10 +53,13 @@ const coreName = (ref: string) => (ref.split(/\s[-–—|:]\s/)[0] ?? ref).repla
 const LOGO_HINT = /(^|[\s_./-])(logo|brand|navbar-brand|site-title|footer-logo|header-logo)([\s_./-]|$)/i;
 
 /** The reference's name becomes the client's; logos, icon, share picture and titles follow. Returns what it changed. */
-export function brandSwap(files: DraftFile[], brief: Brief, o: { refName?: string; logo?: { name: string; type: "image/png" | "image/jpeg" | "image/webp"; b64: string } }): { files: DraftFile[]; notes: string[] } {
+export function brandSwap(files: DraftFile[], brief: Brief, o: { refName?: string; creator?: string; keepLogo?: boolean; logo?: { name: string; type: "image/png" | "image/jpeg" | "image/webp"; b64: string } }): { files: DraftFile[]; notes: string[] } {
   const notes: string[] = []; let cur = files; const name = flat(brief.name);
   const core = o.refName ? coreName(o.refName) : ""; const re = core.length >= 4 ? new RegExp(`\\b${core.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi") : null;
-  // 1) logos
+  const cre = o.creator && o.creator.replace(/[^a-z0-9]/gi, "").length >= 5 ? new RegExp(o.creator.replace(/\s+/g, "").replace(/themes?$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : null;
+  const homeFile = cur.find((f) => !f.b64 && /^index\.html?$/i.test(f.path))?.path ?? "index.html";
+  // 1) logos (skipped when repairing a draft whose logo the client already set)
+  if (!o.keepLogo) {
   const logoPaths: string[] = [];
   cur = cur.map((f) => {
     if (f.b64 || !/\.html?$/i.test(f.path)) return f;
@@ -84,12 +87,15 @@ export function brandSwap(files: DraftFile[], brief: Brief, o: { refName?: strin
   if (o.logo) { const seen = new Set<string>(); for (const src of logoPaths) { const page = cur.find((f) => !f.b64 && /\.html?$/i.test(f.path)); const target = resolveLink(page?.path ?? "index.html", src, new Set(cur.map((f) => f.path))); if (!target || seen.has(target) || !cur.some((f) => f.path === target)) continue; seen.add(target); const r = replaceImage(cur, target, { name: "logo", type: o.logo.type, b64: o.logo.b64 }); if (r.ok) cur = r.files; } }
   else notes.push(`The logo is your name set in type, because no logo file was given. Click it to restyle it, or upload a logo picture.`);
 
+  }
   // 2) names, titles, descriptions, icon and share picture on every page
   const first = (s: string) => flat(s).split(/(?<=[.!?])\s/)[0]?.slice(0, 155) ?? "";
   cur = cur.map((f) => {
     if (f.b64 || !/\.html?$/i.test(f.path)) return f;
     let html = f.content;
     if (re) html = html.replace(/(>)([^<]+)(<)/g, (_m, a: string, t: string, b: string) => a + t.replace(re, name) + b).replace(/(\s(?:alt|title|aria-label|content)\s*=\s*)(["'])([^"']*)\2/gi, (_m, p: string, q: string, v: string) => p + q + v.replace(re, name) + q);
+    // the template maker's credit links and mentions go: a link to their site leads to this site's home page instead
+    if (cre) html = html.replace(/(\shref\s*=\s*)(["'])([^"']*)\2/gi, (m, p: string, q: string, v: string) => (/^https?:\/\//i.test(v) && cre.test(v) ? `${p}${q}${relHref(f.path, homeFile)}${q}` : m)).replace(/(>)([^<]+)(<)/g, (_m, a: string, t: string, b2: string) => a + t.replace(new RegExp(cre.source + "\\w*", "gi"), name) + b2);
     const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1]; const heading = flat((h1 ?? "").replace(/<[^>]+>/g, "")).slice(0, 60);
     const isHome = f.path === "index.html"; const label = isHome ? "" : heading;
     html = writeMeta(html, { title: isHome ? `${name}${brief.address ? ` | ${brief.address.split(",").slice(-2).join(",").trim()}` : ""}`.slice(0, 70) : `${label || f.path.replace(/\.html?$/, "")} | ${name}`.slice(0, 70), description: isHome ? first(brief.about) : `${label || name}${label ? ` at ${name}` : ""}${brief.address ? `, ${brief.address}` : ""}.`.slice(0, 155), ogImage: "" });
@@ -136,4 +142,67 @@ export function relinkDead(files: DraftFile[]): { files: DraftFile[]; changed: n
     return html === f.content ? f : { ...f, content: html };
   });
   return { files: out, changed };
+}
+
+/** A strip of three or more big figures (members, events, years of ministry) is the reference's own claim, not the client's. Unless the client's brief gives that number, the
+    whole strip is removed. A figure counts as "given" when the same digits appear in the brief. */
+export function removeInventedStats(files: DraftFile[], brief: Brief, existing = ""): { files: DraftFile[]; removed: number } {
+  const given = `${brief.about} ${brief.services ?? ""} ${brief.notes ?? ""} ${brief.different ?? ""} ${brief.address ?? ""} ${existing}`;
+  const NUM = /^\s*[\d][\d,.]*\s?[+%kKmM]?\s*$/; let removed = 0;
+  const out = files.map((f) => {
+    if (f.b64 || !/\.html?$/i.test(f.path)) return f;
+    const doc = parseDocument(f.content, { withStartIndices: true, withEndIndices: true }); const kill: { start: number; end: number }[] = [];
+    const txt = (n: AnyNode): string => (n.type === "text" ? (n as unknown as { data: string }).data : isEl(n) && !/^(script|style|svg)$/.test(n.name) ? n.children.map(txt).join(" ") : "");
+    const numeric = (el: Element): string | null => { let hit: string | null = null; const walk = (n: AnyNode) => { if (hit) return; if (n.type === "text") { const t = (n as unknown as { data: string }).data; if (NUM.test(t)) hit = t.trim(); return; } if (isEl(n) && !/^(script|style|svg)$/.test(n.name)) n.children.forEach(walk); }; walk(el); return hit; };
+    const visit = (n: AnyNode) => {
+      if (!isEl(n)) return;
+      const kids = n.children.filter(isEl);
+      if (kids.length >= 3 && kids.length <= 8) {
+        const figs = kids.map(numeric); const withNum = figs.filter(Boolean) as string[];
+        if (withNum.length >= 3 && withNum.length >= kids.length - 1 && flat(txt(n)).length < 500 && !withNum.some((v) => given.includes(v.replace(/[^\d]/g, "")) && v.replace(/[^\d]/g, "").length >= 2)) { const p = pos(n); if (p.startIndex != null && p.endIndex != null) { kill.push({ start: p.startIndex, end: p.endIndex + 1 }); return; } }
+      }
+      n.children.forEach(visit);
+    };
+    doc.children.forEach(visit);
+    if (!kill.length) return f; removed += kill.length; return { ...f, content: cut(f.content, kill) };
+  });
+  return { files: out, removed };
+}
+
+const MOTION_CSS = `/* scroll reveals added by the CMS: content stays visible without JavaScript and under reduced motion */
+.mo-js .mo-hide{opacity:0;transform:translate3d(0,22px,0);transition:opacity .8s cubic-bezier(.23,1,.32,1),transform .8s cubic-bezier(.23,1,.32,1);transition-delay:calc(var(--mo-i,0)*80ms)}
+.mo-js .mo-hide.mo-left{transform:translate3d(-26px,0,0)}.mo-js .mo-hide.mo-right{transform:translate3d(26px,0,0)}.mo-js .mo-hide.mo-scale{transform:scale(.96)}
+.mo-js .mo-hide.mo-in{opacity:1;transform:none}
+.mo-header-solid{box-shadow:0 2px 18px rgba(0,0,0,.12)!important}
+@media (prefers-reduced-motion:reduce){.mo-js .mo-hide{opacity:1;transform:none;transition:opacity .15s}}
+`;
+const MOTION_JS = `(function(){
+var d=document.documentElement;if(!("IntersectionObserver" in window)||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+var kinds=["","mo-left","mo-right","mo-scale"],k=0,vh=innerHeight||800;
+function mark(el,i){if(el.classList.contains("mo-hide"))return;var r=el.getBoundingClientRect();if(r.top<vh*0.9&&r.bottom>0)return;el.classList.add("mo-hide");var kind=kinds[k++%kinds.length];if(kind)el.classList.add(kind);el.style.setProperty("--mo-i",Math.min(i,6))}
+var secs=[].slice.call(document.querySelectorAll("main > *, section, article")).filter(function(e){return !e.closest("header,nav,footer")});
+secs.forEach(function(s){mark(s,0);var kids=[].slice.call(s.children).filter(function(c){return c.offsetHeight>40});if(kids.length>=3&&kids.length<=12)kids.forEach(function(c,i){mark(c,i)})});
+d.classList.add("mo-js");
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("mo-in");io.unobserve(e.target)}})},{threshold:0.12,rootMargin:"0px 0px -6% 0px"});
+[].slice.call(document.querySelectorAll(".mo-hide")).forEach(function(e){io.observe(e)});
+var hd=document.querySelector("header");if(hd){var on=function(){hd.classList.toggle("mo-header-solid",scrollY>24)};addEventListener("scroll",on,{passive:true});on()}
+})();
+`;
+
+/** A copied site that does not move gets the CMS's motion basics: sections and the items inside them reveal as they scroll in (varied, staggered, visible without JavaScript and
+    under reduced motion) and the header gets a shadow once the page scrolls. A site that already animates (keyframes, scroll libraries, reveals) is left exactly as it is. */
+export function addMotion(files: DraftFile[]): { files: DraftFile[]; added: boolean } {
+  const text = files.filter((f) => !f.b64 && /\.(css|js|html?)$/i.test(f.path)).map((f) => f.content).join("\n");
+  const alive = /IntersectionObserver|ScrollTrigger|gsap|AOS\.init|data-aos|wow\.min|lottie|Webflow\.require|data-w-id|framer-motion/i.test(text) || (text.match(/@keyframes/g) ?? []).length >= 4;
+  if (alive) return { files, added: false };
+  const cssPath = files.some((f) => f.path === "css/motion.css") ? "css/motion-site.css" : "css/motion.css"; const jsPath = files.some((f) => f.path === "js/motion.js") ? "js/motion-site.js" : "js/motion.js";
+  const out = files.map((f) => {
+    if (f.b64 || !/\.html?$/i.test(f.path)) return f;
+    const up = f.path.includes("/") ? "../".repeat(f.path.split("/").length - 1) : "";
+    let html = f.content;
+    if (!html.includes(cssPath)) html = html.replace(/<\/head>/i, `  <link rel="stylesheet" href="${up}${cssPath}">\n</head>`);
+    if (!html.includes(jsPath)) html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, `<script src="${up}${jsPath}"></script>\n</body>`) : html;
+    return html === f.content ? f : { ...f, content: html };
+  });
+  return { files: [...out, { path: cssPath, content: MOTION_CSS }, { path: jsPath, content: MOTION_JS }], added: true };
 }

@@ -6,7 +6,8 @@ import { briefSchema } from "@/lib/aibrief";
 import { hasAiKey } from "@/lib/aisite";
 import { commitDraft } from "@/lib/drafthistory";
 import { draftFields } from "@/lib/draftfields";
-import { makeResponsive, rewriteTexts } from "@/lib/clonerewrite";
+import { makeResponsive, rewriteTexts, varyRepeats } from "@/lib/clonerewrite";
+import { brandSwap, relinkDead, removeInventedStats, tidyMenu } from "@/lib/clonebrand";
 import { probeSite } from "@/lib/sitecheck";
 import { hit } from "@/lib/ratelimit";
 
@@ -33,8 +34,14 @@ export const POST = admin<Ctx>(async (_r, c, user) => {
   const files = cur.files as DraftFile[];
   try {
     const t = await rewriteTexts(files, brief.data, { mode: "check" });
-    const r = makeResponsive(t.files);
-    await commitDraft(cur, r.files, "Full check: texts and phones", {});
-    return json({ ok: true, files: r.files, textFields: draftFields(r.files), changedTexts: t.changed, texts: t.texts, checks: probeSite(r.files) });
+    // cards that share one sentence get their own, the template's name and credits go, the menu and links are put right, the site is made phone-safe
+    let varied = 0; let cur2 = t.files;
+    try { const v = await varyRepeats(cur2, brief.data); cur2 = v.files; varied = v.varied; } catch { /* the check above stands */ }
+    const ref = (cur.source as { reference?: { name?: string; creator?: string | null } }).reference;
+    cur2 = brandSwap(cur2, brief.data, { refName: ref?.name, creator: ref?.creator ?? undefined, keepLogo: true }).files;
+    cur2 = relinkDead(tidyMenu(removeInventedStats(cur2, brief.data).files).files).files;
+    const r = makeResponsive(cur2);
+    await commitDraft(cur, r.files, "Full check: texts, repeats, menu and phones", {});
+    return json({ ok: true, files: r.files, textFields: draftFields(r.files), changedTexts: t.changed + varied, texts: t.texts, checks: probeSite(r.files) });
   } catch (e) { return fail((e as Error).message, 502); }
 }, { superOnly: true });

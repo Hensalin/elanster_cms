@@ -34,7 +34,7 @@ export async function buildFromReference(d: z.infer<typeof buildBody>, ref: Ref,
     for (const s of stock) { assets.push({ path: s.path, content: s.content, b64: true }); credits.push(s.credit); }
     if (stock.length) {
       notes.push(...stock.map((s, i) => `- Stock photo ${i + 1}: \`${s.path}\` (free, generic — NOT a real photo of this business)`));
-      assets.push({ path: "images/CREDITS.txt", content: Buffer.from(`Free stock photos used on this site (all CC0 / public domain, no attribution legally required):\n\n${credits.join("\n")}\n`).toString("base64"), b64: true });
+      assets.push({ path: "images/CREDITS.txt", content: Buffer.from(`Free stock photos used on this site (all CC0 / public domain, no attribution legally required):\nChosen with the church-safe photo filter (v2).\n\n${credits.join("\n")}\n`).toString("base64"), b64: true });
       stockNote = "- **Use the free stock photos listed below for general atmosphere (hero backgrounds, section imagery) only — never caption or describe one as if it shows this business's real staff, building, products or location, since it doesn't.** Add inline SVG and CSS shapes for any other decoration.";
     }
   }

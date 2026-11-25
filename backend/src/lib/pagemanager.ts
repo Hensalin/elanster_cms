@@ -78,8 +78,8 @@ export function readMeta(html: string): PageMeta {
 export type MetaPatch = { title?: string; description?: string; noindex?: boolean; ogTitle?: string; ogDescription?: string; ogImage?: string };
 export function writeMeta(html: string, p: MetaPatch): string {
   let h = html;
-  if (p.title !== undefined) h = setTitle(h, p.title);
-  if (p.description !== undefined) { h = setMeta(h, "name", "description", p.description); if (getMeta(h, "property", "og:description") || p.ogDescription !== undefined) { /* handled below */ } }
+  if (p.title !== undefined) { h = setTitle(h, p.title); if (getMeta(h, "name", "twitter:title")) h = setMeta(h, "name", "twitter:title", p.title); }
+  if (p.description !== undefined) { h = setMeta(h, "name", "description", p.description); if (getMeta(h, "name", "twitter:description")) h = setMeta(h, "name", "twitter:description", p.description); if (getMeta(h, "property", "og:description") || p.ogDescription !== undefined) { /* handled below */ } }
   if (p.noindex !== undefined) h = setMeta(h, "name", "robots", p.noindex ? "noindex, nofollow" : "");
   if (p.ogTitle !== undefined) h = setMeta(h, "property", "og:title", p.ogTitle);
   else if (p.title !== undefined && getMeta(h, "property", "og:title")) h = setMeta(h, "property", "og:title", p.title);
@@ -102,7 +102,7 @@ function navItems(html: string, from: string, have: Set<string>): NavItem[] {
   const scan = (el: Element) => {
     for (const c of el.children) {
       if (!isEl(c)) continue;
-      if (c.name === "a" && c.attribs.href !== undefined && !seen.has(c) && !/(^|[ _-])(logo|brand|site-title|skip)/i.test(c.attribs.class ?? "")) {
+      if (c.name === "a" && c.attribs.href !== undefined && !seen.has(c) && !/(^|[ _-])(logo|brand|site-title|skip)/i.test(c.attribs.class ?? "") && !c.children.some((k) => isEl(k) && /brand-wordmark/.test(k.attribs?.class ?? ""))) {
         const t = resolveLink(from, c.attribs.href, have); if (t && have.has(t)) {
           seen.add(c); const ap = pos(c); const par = c.parent as Element | null;
           const wrap = par && par.name === "li" && par.children.filter(isEl).filter((k) => k.name === "a").length === 1 && par.children.filter(isEl)[0] === c ? par : null;

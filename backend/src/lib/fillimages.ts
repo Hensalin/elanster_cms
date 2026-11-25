@@ -8,8 +8,11 @@ import { findStockPhotos } from "./stockphotos";
 
 const isFrameSvg = (f: DraftFile) => !f.b64 && /\.svg$/i.test(f.path) && (/(^|\/)sample-scene/i.test(f.path) || (f.content.length < 700 && /<rect\b/i.test(f.content) && !/<(path|circle|text|image|g|polygon|ellipse)\b/i.test(f.content)));   // a drawn sample scene counts as blank too, so a later run swaps it for an online photo
 /** The plain frames of a draft: the pictures the pages show that are nothing but a flat rectangle. */
+export const SAFE_MARK = "Chosen with the church-safe photo filter (v2).";
+/** Online photos placed before the safety filter existed (no mark in the credits file) are chosen again, because their subjects were never checked. */
+const unreviewed = (files: DraftFile[]) => { const c = files.find((f) => f.path === "images/CREDITS.txt"); const marked = !!c && Buffer.from(c.content, "base64").toString("utf8").includes(SAFE_MARK); return marked ? [] : files.filter((f) => f.b64 && /^images\/(sample|stock)-\d+\.(jpe?g|png|webp)$/i.test(f.path)).map((f) => f.path); };
 export function frameSlots(files: DraftFile[]) {
-  const frames = new Set(files.filter(isFrameSvg).map((f) => f.path));
+  const frames = new Set([...files.filter(isFrameSvg).map((f) => f.path), ...unreviewed(files)]);
   return imageSlots(files).filter((s) => frames.has(s.path));
 }
 
@@ -42,6 +45,6 @@ export async function fillFrames(files: DraftFile[], kind: string): Promise<{ fi
     const svg = sampleScene(scene++, Math.min(Math.max(s.width ?? 800, 200), 2000), Math.min(Math.max(s.height ?? 600, 120), 2000));
     const r = replaceImage(cur, s.path, { name: "sample-scene", type: "image/svg+xml", b64: Buffer.from(svg).toString("base64") }); if (r.ok) { cur = r.files; drawn++; }
   }
-  if (credits.length) cur = [...cur.filter((f) => f.path !== "images/CREDITS.txt"), { path: "images/CREDITS.txt", content: Buffer.from(`Free online photos used on this site (CC0 / public domain, no attribution required):\n\n${credits.join("\n")}\n`).toString("base64"), b64: true }];
+  if (credits.length) cur = [...cur.filter((f) => f.path !== "images/CREDITS.txt"), { path: "images/CREDITS.txt", content: Buffer.from(`Free online photos used on this site (CC0 / public domain, no attribution required):\n${SAFE_MARK}\n\n${credits.join("\n")}\n`).toString("base64"), b64: true }];
   return { files: cur, online, drawn, credits };
 }

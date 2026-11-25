@@ -1,3 +1,5 @@
+import { parseDocument } from "htmlparser2";
+import type { AnyNode, Element } from "domhandler";
 import type { z } from "zod";
 import type { DraftFile } from "@/db/schema";
 import { askAI } from "./ai";
@@ -6,7 +8,7 @@ import { ANTI_SLOP, COPY, PAIN_POINTS, SEO_PERF, TYPOGRAPHY } from "./skills";
 import { applyDraftEdits, draftFields } from "./draftfields";
 import { imageSlots, replaceImage } from "./draftassets";
 import { readThemeVars, setThemeVars } from "./theme";
-import { brandSwap, recolorSite, relinkDead, tidyMenu } from "./clonebrand";
+import { addMotion, brandSwap, recolorSite, relinkDead, removeInventedStats, tidyMenu } from "./clonebrand";
 import { findStockPhotos } from "./stockphotos";
 import { deletePage, duplicatePage, homePath, listPages, relabelMenu, reorderPages, setMenu, setStatus, slugFrom, slugOf, updatePage } from "./pagemanager";
 
@@ -36,8 +38,12 @@ ${TYPOGRAPHY}`;
 
 const clean = (s: string) => s.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
 function parseJson(text: string): Record<string, string> {
-  const a = text.indexOf("{"), b = text.lastIndexOf("}"); if (a < 0 || b <= a) return {};
-  try { const j = JSON.parse(text.slice(a, b + 1)) as Record<string, unknown>; const out: Record<string, string> = {}; for (const [k, v] of Object.entries(j)) if (typeof v === "string") out[k] = clean(v); return out; } catch { return {}; }
+  const a = text.indexOf("{"), e = text.lastIndexOf("}");
+  if (a >= 0 && e > a) { try { const j = JSON.parse(text.slice(a, e + 1)) as Record<string, unknown>; const out: Record<string, string> = {}; for (const [k, v] of Object.entries(j)) if (typeof v === "string") out[k] = clean(v); if (Object.keys(out).length) return out; } catch { /* salvage below */ } }
+  // a reply that stopped half way (output limit) or has a stray character: take every complete pair
+  const out: Record<string, string> = {};
+  for (const m of text.matchAll(/"([^"\\\n]{3,80})"\s*:\s*"((?:[^"\\]|\\.)*)"/g)) { try { out[m[1]] = clean(JSON.parse(`"${m[2]}"`) as string); } catch { out[m[1]] = clean(m[2]); } }
+  return out;
 }
 export const facts = (b: Brief, existing: string) => [
   `Name: ${b.name}`, `Kind: ${b.kind}`, `About: ${b.about}`, b.audience && `For: ${b.audience}`, b.services && `What they offer / do: ${b.services}`, b.pains && `Visitors' worries: ${b.pains}`, b.different && `What is different: ${b.different}`,
@@ -50,7 +56,7 @@ export const facts = (b: Brief, existing: string) => [
 export function rewritable(files: DraftFile[]): { key: string; tag: string; text: string; page: string }[] {
   const f = draftFields(files); const seen = new Set<string>(); const out: { key: string; tag: string; text: string; page: string }[] = []; const pageOf = new Map(f.files.flatMap((p) => p.fields.map((x) => [x.key, p.path] as const)));
   for (const x of [...f.global, ...f.files.flatMap((p) => p.fields)]) {
-    if (seen.has(x.key) || x.text.length < 2 || x.text.length > 700 || !/\p{L}/u.test(x.text)) continue;
+    if (seen.has(x.key) || x.text.length < 2 || x.text.length > 700 || !/\p{L}/u.test(x.text) || /^[\w./%-]+\.(svg|png|jpe?g|webp|gif|avif|ico|css|js|html?|pdf)$/i.test(x.text.trim()) || /^(https?:)?\/\//i.test(x.text.trim())) continue;
     seen.add(x.key); out.push({ key: x.key, tag: x.tag, text: x.text, page: pageOf.get(x.key) ?? "every page" });
   }
   return out;
@@ -93,19 +99,62 @@ const uniqueFor = (files: DraftFile[], label: string) => { const base = slugFrom
 
 const CHECK_SYSTEM = SYSTEM.replace("You rewrite the text of a copied website so it belongs to one specific church, keeping the layout exactly as it is.", "You CHECK the text of a website that was already written for one specific church, keeping the layout exactly as it is. Change a text only when it does not fit the client's brief: a fact that is not in the brief, a name, place, number or claim that belongs to someone else, a placeholder, or a break of the writing rules below. Every text that already fits must be returned exactly as it is.");
 
+const VARY_SYSTEM = `A website was rewritten for one client, but several cards or list items on one page ended up with the SAME sentence. Write a DIFFERENT sentence for each item. Reply with ONE JSON object and nothing else: {"<id>": "<new sentence>", ...} with every id.
+Rules: each sentence is 8 to 22 words, specific to its own heading (the heading is given), plain and concrete, in the client's voice. Use only facts from the client's brief; where the heading gives no clue about the details, say something true and general about that item that invents no time, place, name, number or claim. Never reuse a sentence, and never use stock phrases (journey, vibrant, welcome to, etc.).`;
+
+/** Cards and list items that share one identical sentence (a template repeats its filler text) each get their own, written from their own heading. Positions are edited one by one,
+    because the text editor treats identical texts as one text. */
+export async function varyRepeats(files: DraftFile[], brief: Brief, existing = ""): Promise<{ files: DraftFile[]; varied: number }> {
+  type Hit = { id: string; file: string; start: number; end: number; text: string; heading: string };
+  const hits: Hit[] = [];
+  for (const f of files) {
+    if (f.b64 || !/\.html?$/i.test(f.path)) continue;
+    const doc = parseDocument(f.content, { withStartIndices: true, withEndIndices: true }); const nodes: { start: number; end: number; text: string; heading: string }[] = []; let heading = "";
+    const walk = (n: AnyNode) => {
+      if (n.type === "text") { const t = (n as unknown as { data: string }).data; const p = n as unknown as { startIndex: number | null; endIndex: number | null }; const clean = t.replace(/\s+/g, " ").trim(); if (p.startIndex != null && p.endIndex != null && clean.length >= 25) nodes.push({ start: p.startIndex, end: p.endIndex + 1, text: clean, heading }); return; }
+      if (n.type !== "tag" && n.type !== "script" && n.type !== "style") return;
+      const el = n as Element; if (/^(script|style|svg|noscript|template)$/.test(el.name)) return;
+      if (/^h[1-6]$/.test(el.name)) heading = el.children.map((c) => (c.type === "text" ? (c as unknown as { data: string }).data : "")).join(" ").replace(/\s+/g, " ").trim();
+      el.children.forEach(walk);
+    };
+    doc.children.forEach(walk);
+    const by = new Map<string, typeof nodes>(); for (const nd of nodes) by.set(nd.text.toLowerCase(), [...(by.get(nd.text.toLowerCase()) ?? []), nd]);
+    for (const group of by.values()) if (group.length >= 3) for (const nd of group) hits.push({ id: `${hits.length + 1}`, file: f.path, ...nd });
+  }
+  if (!hits.length) return { files, varied: 0 };
+  const batch = hits.slice(0, 120);
+  const user = `CLIENT BRIEF\n${facts(brief, existing)}\n\nITEMS (id, page, heading of the item, the repeated sentence):\n${batch.map((h) => JSON.stringify({ id: h.id, page: h.file, heading: h.heading || "(none)", text: h.text })).join("\n")}\n\nReturn the JSON object now.`;
+  const r = await askAI({ system: VARY_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 8000, timeoutMs: 120_000 });
+  const got = parseJson(r.text); let varied = 0; const next = new Map(files.map((f) => [f.path, f.content] as const));
+  for (const file of new Set(batch.map((h) => h.file))) {
+    let html = next.get(file)!;
+    for (const h of batch.filter((x) => x.file === file).sort((a, b) => b.start - a.start)) {
+      const text = got[h.id]; if (!text || text.length > 300 || text.toLowerCase() === h.text.toLowerCase()) continue;
+      const seg = html.slice(h.start, h.end); const lead = /^\s*/.exec(seg)![0]; const tail = /\s*$/.exec(seg)![0];
+      html = html.slice(0, h.start) + lead + text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + tail + html.slice(h.end); varied++;
+    }
+    next.set(file, html);
+  }
+  return { files: files.map((f) => (next.get(f.path) !== f.content && next.has(f.path) ? { ...f, content: next.get(f.path)! } : f)), varied };
+}
+
 /** Rewrites (or, with mode "check", only corrects) every text of the site from the client's brief. One AI call per ~200 texts; nothing but the words changes. */
 export async function rewriteTexts(files: DraftFile[], brief: Brief, o: { existing?: string; ai?: boolean; mode?: "rewrite" | "check" } = {}): Promise<{ files: DraftFile[]; texts: number; changed: number; batches: number; notes: string[] }> {
   const out = { files, texts: 0, changed: 0, batches: 0, notes: [] as string[] };
   const items = rewritable(files).slice(0, 600); out.texts = items.length;
   if (o.ai === false || !items.length) return out;
-  const BATCH = 200; const values: Record<string, string> = {}; const factText = facts(brief, o.existing ?? "");
-  for (let i = 0; i < items.length; i += BATCH) {
-    const part = items.slice(i, i + BATCH); out.batches++;
+  const BATCH = 60; const values: Record<string, string> = {}; const factText = facts(brief, o.existing ?? "");
+  const ask = async (part: typeof items, depth = 0): Promise<void> => {
+    out.batches++;
     const user = `CLIENT BRIEF\n${factText}\n\nTEXTS TO ${o.mode === "check" ? "CHECK" : "REWRITE"} (key, page, role, current text):\n${part.map((x) => JSON.stringify({ k: x.key, page: x.page, role: x.tag, text: x.text })).join("\n")}\n\nReturn the JSON object now.`;
-    const r = await askAI({ system: o.mode === "check" ? CHECK_SYSTEM : SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 12000, timeoutMs: 200_000 });
-    const got = parseJson(r.text); const keys = new Set(part.map((x) => x.key));
-    for (const [k, v] of Object.entries(got)) if (keys.has(k) && v && v.length <= 900) values[k] = v;
-  }
+    let got: Record<string, string> = {};
+    try { const r = await askAI({ system: o.mode === "check" ? CHECK_SYSTEM : SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 12000, timeoutMs: 150_000 }); got = parseJson(r.text); }
+    catch (e) { if (depth >= 2) { out.notes.push(`Part of the texts could not be rewritten (${(e as Error).message.slice(0, 80)}).`); return; } }
+    const keys = new Set(part.map((x) => x.key)); let hit = 0;
+    for (const [k, v] of Object.entries(got)) if (keys.has(k) && v && v.length <= 900) { values[k] = v; hit++; }
+    if (hit < part.length * 0.5 && part.length > 8 && depth < 2) { const mid = Math.ceil(part.length / 2); const rest = part.filter((x) => !values[x.key]); const half = Math.ceil(rest.length / 2); await ask(rest.slice(0, half), depth + 1); await ask(rest.slice(half), depth + 1); void mid; }
+  };
+  for (let i = 0; i < items.length; i += BATCH) await ask(items.slice(i, i + BATCH));
   const changed = items.filter((x) => values[x.key] && values[x.key] !== x.text);
   if (changed.length) { const r = applyDraftEdits(files, Object.fromEntries(changed.map((x) => [x.key, values[x.key]]))); out.files = r.files; out.changed = r.changed; }
   if (o.mode !== "check" && out.changed < items.length * 0.5) out.notes.push(`Only ${out.changed} of ${items.length} texts were rewritten. Check the pages and use the AI box on any part that still reads like the original.`);
@@ -124,7 +173,7 @@ export function makeResponsive(files: DraftFile[]): { files: DraftFile[]; mediaQ
   return { files: cur, mediaQueries: report.mediaQueries, notes: report.notes };
 }
 
-export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; ai?: boolean; color?: string; refName?: string; online?: boolean } = {}): Promise<{ files: DraftFile[]; report: RewriteReport; source: unknown }> {
+export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; ai?: boolean; color?: string; refName?: string; creator?: string; online?: boolean } = {}): Promise<{ files: DraftFile[]; report: RewriteReport; source: unknown }> {
   const report: RewriteReport = { texts: 0, changedTexts: 0, batches: 0, pictures: 0, placeholders: 0, mediaQueries: 0, notes: [] };
   let cur = files; let source: unknown = {};
 
@@ -138,9 +187,12 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
 
   // 1) text
   { const t = await rewriteTexts(cur, brief, { existing: o.existing, ai: o.ai }); cur = t.files; report.texts = t.texts; report.changedTexts = t.changed; report.batches = t.batches; report.notes.push(...t.notes); }
+  if (o.ai !== false) { try { const v = await varyRepeats(cur, brief, o.existing ?? ""); cur = v.files; if (v.varied) report.notes.push(`${v.varied} repeated sentence(s) on cards and lists were rewritten so each item says something different.`); } catch { /* the first rewrite stands */ } }
+
+  { const st = removeInventedStats(cur, brief, o.existing ?? ""); cur = st.files; if (st.removed) report.notes.push(`${st.removed} strip(s) of big figures from the reference (members, events, years) were removed, because those numbers are not yours. Add your own real figures with Add section if you want them.`); }
 
   // 1b) the reference's name, logo, titles and descriptions become the client's
-  { const b = brandSwap(cur, brief, { refName: o.refName, logo: o.logo }); cur = b.files; report.notes.push(...b.notes); }
+  { const b = brandSwap(cur, brief, { refName: o.refName, creator: o.creator, logo: o.logo }); cur = b.files; report.notes.push(...b.notes); }
 
   // 2) pictures: the client's own replace the copied ones; the rest stay as copied
   const slots = imageSlots(cur, { raster: true }).filter((s) => !/^(images\/)?(favicon|apple-touch)/i.test(s.path)).slice(0, 40);
@@ -164,7 +216,7 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
     if (i < pool.length) { const p = pool[i]; const r = replaceImage(cur, s.path, { name: p.name, type: p.type, b64: p.b64 }); if (r.ok) { cur = r.files; report.pictures++; } }
     // no photo of the client's own for this place: the copied picture stays, so the site is complete and looks like the reference
   }
-  if (stock.length) { cur = [...cur, { path: "images/CREDITS.txt", content: Buffer.from(`Free online photos used on this site (CC0 / public domain, no attribution required):\n\n${stock.map((p) => p.credit).join("\n")}\n`).toString("base64"), b64: true }]; report.notes.push("Some pictures are free online photos that fit your kind of site. They are not photos of your own place or people, so replace them when you have your own."); }
+  if (stock.length) { cur = [...cur, { path: "images/CREDITS.txt", content: Buffer.from(`Free online photos used on this site (CC0 / public domain, no attribution required):\nChosen with the church-safe photo filter (v2).\n\n${stock.map((p) => p.credit).join("\n")}\n`).toString("base64"), b64: true }]; report.notes.push("Some pictures are free online photos that fit your kind of site. They are not photos of your own place or people, so replace them when you have your own."); }
   const kept = rest.length - report.pictures + (o.logo && logoSlot ? 1 : 0);
   if (kept > 0) report.notes.push(`${kept} picture(s) are the reference's own images, kept so the site looks complete. Replace them with your own photos before you publish (click a picture, or use Pages > pictures).`);
 
@@ -179,6 +231,7 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
   if (o.color) { const c = recolorSite(cur, o.color); cur = c.files; report.notes.push(...c.notes); }
 
   // 3) phones
+  { const m = addMotion(cur); cur = m.files; if (m.added) report.notes.push("The reference did not animate, so scroll reveals and a header that reacts to scrolling were added."); }
   { const r = makeResponsive(cur); cur = r.files; report.mediaQueries = r.mediaQueries; report.notes.push(...r.notes); }
   return { files: cur, report, source };
 }

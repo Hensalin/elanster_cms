@@ -33,8 +33,8 @@ export const fetchPublic: typeof safeFetch = async (url, opts) => {
 
 /* Framer and Webflow sites keep their stylesheets, pictures and fonts on the platform's own storage, not on the demo's host. Those addresses are copied too
    (so the draft is complete and its pictures can be replaced); the platform's scripts stay where they are, because they load more files of their own. */
-const BUILDER_CDN = /(^|\.)(framerusercontent\.com|website-files\.com|webflow\.com|webflow\.io|d3e54v103j8qbb\.cloudfront\.net)$/i;
-const mayFetch = (abs: string, origin: string) => { if (abs.startsWith(origin)) return true; try { return BUILDER_CDN.test(new URL(abs).hostname); } catch { return false; } };
+const KEEP_EXTERNAL = /(^|\.)(fonts\.googleapis\.com|fonts\.gstatic\.com|googletagmanager\.com|google-analytics\.com|facebook\.net|youtube\.com|vimeo\.com)$/i;
+const mayFetch = (abs: string, origin: string) => { if (abs.startsWith(origin)) return true; try { const u = new URL(abs); return u.protocol === "https:" && !KEEP_EXTERNAL.test(u.hostname); } catch { return false; } };   // pictures, fonts and styles from any public https host are copied; Google Fonts and video players stay online
 const BUDGET_MS = 110_000;   // one copy never runs longer than this: what was fetched by then is kept
 
 type RefItem = { abs: string; raws: Set<string> };

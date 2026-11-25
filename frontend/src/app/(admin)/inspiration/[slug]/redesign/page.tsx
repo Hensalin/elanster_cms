@@ -91,7 +91,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const [logo, setLogo] = useState<Asset | null>(null); const [imgs, setImgs] = useState<Asset[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({}); const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }));
   const [qs, setQs] = useState<Question[] | null>(null); const [qa, setQa] = useState<Record<string, string>>({}); const [qBusy, setQBusy] = useState(false); const [qErr, setQErr] = useState("");
-  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"build" | "clone">("build"); const [demoUrl, setDemoUrl] = useState("");
+  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"build" | "clone">("build"); const [demoUrl, setDemoUrl] = useState(""); const [oldSite, setOldSite] = useState(""); const [reading, setReading] = useState(false); const [readSummary, setReadSummary] = useState("");
   const [restored, setRestored] = useState(false);
   const loadedFrom = useRef<string | null>(null);
   useEffect(() => { api(`/api/v1/admin/inspiration/${slug}`).then((r: Ref) => { setRef(r); if (r.preview) setHow("clone"); }).catch((e) => toast(e.message, true)); }, [slug]); // eslint-disable-line
@@ -197,6 +197,24 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
             <textarea id="r-df" rows={2} value={f.different ?? ""} onChange={(e) => set("different", e.target.value)} maxLength={600} placeholder="Services in Tamil and English side by side" /></div>
           <div className="field"><label htmlFor="r-lm">What are you not, or what do you not do? <span className="mut">(optional)</span></label>
             <textarea id="r-lm" rows={2} value={f.limits ?? ""} onChange={(e) => set("limits", e.target.value)} maxLength={400} placeholder="No parking lot; street parking only" /></div>
+          <div className="field"><label htmlFor="r-old">Your current website <span className="mut">(optional: if you have one live, the CMS reads it and fills this form from it)</span></label>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><input id="r-old" type="url" inputMode="url" placeholder="https://www.yourchurch.org" value={oldSite} onChange={(e) => setOldSite(e.target.value)} autoComplete="off" spellCheck={false} style={{ flex: "1 1 260px" }} />
+              <button type="button" className="btn dark sm" disabled={reading || oldSite.trim().length < 4} onClick={async () => {
+                setReading(true); setReadSummary("");
+                try {
+                  const r = await api("/api/v1/admin/import-site", { method: "POST", body: { url: oldSite.trim() } });
+                  if (r.existing) set("existing", r.existing.slice(0, 7800));
+                  if (r.color) set("color", r.color);
+                  if (r.phone && !f.phone.trim()) set("phone", r.phone);
+                  if (r.email && !f.email.trim()) set("email", r.email);
+                  if (r.address && !f.address.trim()) set("address", r.address);
+                  if (r.logo) setLogo(r.logo);
+                  if (r.images?.length) setImgs(r.images);
+                  setReadSummary(`Read ${r.pages.length} page(s) of ${r.host}: ${r.existing.length} characters of text${r.color ? `, colour ${r.color}` : ""}${r.phone ? ", a phone number" : ""}${r.email ? ", an email" : ""}${r.address ? ", an address" : ""}${r.logo ? ", the logo" : ""}${r.images?.length ? `, ${r.images.length} photo(s)` : ""}. Check the fields below and change anything. ${(r.notes ?? []).join(" ")}`);
+                } catch (x) { setReadSummary((x as Error).message); } finally { setReading(false); }
+              }}>{reading ? "Reading your site…" : "Read my website"}</button></div>
+            {readSummary && <small role="status" className="mut" style={{ display: "block", marginTop: 6 }}>{readSummary}</small>}
+            <small className="mut" style={{ display: "block", marginTop: 4 }}>Only its words, contact details, logo, colour and photos are used. Its design and code are never copied.</small></div>
           <div className="field"><label htmlFor="r-e">Existing website content <span className="mut">(paste your current text, or load your old website&apos;s HTML file; optional)</span></label><textarea id="r-e" rows={5} value={f.existing} onChange={(e) => set("existing", e.target.value)} />
             <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6, flexWrap: "wrap" }}><label className="btn sm" style={{ cursor: "pointer" }}>Load an HTML or text file<input type="file" accept=".html,.htm,.txt,.md,text/html,text/plain" hidden onChange={async (e) => { const file = e.target.files?.[0]; e.target.value = ""; if (!file) return; try { const t = await textFromFile(file); if (!t) { toast("No readable text was found in that file", true); return; } set("existing", (f.existing ? f.existing.trim() + "\n\n" : "") + t.slice(0, 7000)); toast("Content loaded. Only its words are used, never its design or code."); } catch (x) { toast((x as Error).message, true); } }} /></label>
               <small className="mut">Only the words are read (headings, paragraphs, buttons). Scripts, styles and pictures are ignored.</small></div></div>
