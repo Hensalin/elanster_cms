@@ -7,6 +7,11 @@ import type { AnyNode, Element } from "domhandler";
 
 const isEl = (n: AnyNode): n is Element => n.type === "tag";
 
+/** Puts a section at an exact position in the page (an offset from listSections: the end of one section, or the start of one). */
+export function insertAt(html: string, sectionHtml: string, at: number): string {
+  return html.slice(0, at) + "\n" + sectionHtml + "\n" + html.slice(at);
+}
+
 export function insertSection(html: string, sectionHtml: string): { html: string; inserted: boolean } {
   const doc = parseDocument(html, { withStartIndices: true, withEndIndices: true });
   let target: Element | null = null;

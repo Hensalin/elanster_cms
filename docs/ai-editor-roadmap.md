@@ -256,3 +256,29 @@ Pictures live inside the draft's own files (base64), so Phase B needed no object
 base64 photos, to the AI, which failed the file check for any draft with a logo or photos
 and would have cost many tokens; it now sends text files only, and the draft keeps its
 pictures when the AI's new files come back.
+
+## 7. Progress 2026-11-25 (later): history, AI pictures, section styles, Framer-style insert
+
+Run `npm run db:update` in `backend/` once first: it adds `site_drafts.history_seq` and the tables `site_draft_versions` and
+`site_draft_blobs` (safe to run again). Without it, every draft change fails because the history code cannot write.
+
+- **Version history (Phase F)**: `lib/drafthistory.ts`. Every change to an AI draft goes through `commitDraft()`, which saves the new state
+  as a numbered version (the first change also saves the original). Undo, Redo and Restore move the draft between versions (`POST
+  drafts/[id]/history`); a new change after an undo drops the undone steps; repeated text saves within 90 s are one version; the newest 30
+  are kept; pictures are stored once per draft by hash. UI: `DraftHistory.tsx` (Ctrl/Cmd+Z, Ctrl/Cmd+Y when not typing in a field).
+- **AI pictures (Phase E)**: `lib/aiimage.ts`, `POST drafts/[id]/image-ai`. Claude cannot draw, so it uses OpenAI (`OPENAI_API_KEY`) or
+  Gemini's picture model (`GEMINI_API_KEY`, `GEMINI_IMAGE_MODEL`). One picture (click a picture, "Make with AI") or all (up to 6, never the
+  logo), placed everywhere the old one was used. 24 pictures per person per hour. The Gemini model name is a default that could not be
+  checked against the live service; change `GEMINI_IMAGE_MODEL` if it answers 404.
+- **4 styles per section**: `lib/sectionstyles.ts`, `drafts/[id]/styles`. One AI call makes 3 other layouts of one section; all four are
+  compared on the real page (`DraftStyles.tsx`); the chosen one replaces the section (and the identical section on other pages, such as a
+  shared header). Each style's CSS is forced under its own class and stored in a marked block in the site stylesheet; unused blocks are
+  removed. Unsafe markup (scripts, handlers, outside addresses) is dropped. 20 requests per person per hour.
+- **Insert, like Framer's Elements panel**: `AddSection.tsx`, `lib/elements.ts`, `lib/sections.ts`, `drafts/[id]/sections`. Hovering the
+  line between two sections in the preview shows "+ Add section"; the picker has Elements (Media: picture, YouTube, Vimeo, Spotify,
+  SoundCloud, Apple Music, Apple Podcasts; Social links; Buttons; Utility: divider, spacer) and Sections (8 types, with live previews).
+  New blocks go right after the chosen section (above the footer if that was chosen). Embeds accept only addresses from the named services
+  and are rebuilt into that service's own embed address. Social links and buttons ask for the person's own addresses; every link must be
+  http(s), mailto, tel or inside the site.
+- **Not built**: Framer's right-hand style inspector (link, size, stack/grid layout, gap, padding, effects); the Icons, Shaders, Forms,
+  Interactive and Creative groups; dropping an element inside a section at an exact spot (blocks are added between sections).

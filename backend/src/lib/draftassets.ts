@@ -34,7 +34,7 @@ const isExternal = (u: string) => /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(u);
 
 /** Rejects SVG that could run code or load outside content. Returns cleaned SVG or an error. */
 export function cleanSvg(svg: string): { ok: true; svg: string } | { ok: false; error: string } {
-  let s = svg.replace(/^﻿/, "").replace(/<\?xml[\s\S]*?\?>/gi, "").replace(/<!DOCTYPE[\s\S]*?>/gi, "").replace(/<!--[\s\S]*?-->/g, "").trim();
+  const s = svg.replace(/^﻿/, "").replace(/<\?xml[\s\S]*?\?>/gi, "").replace(/<!DOCTYPE[\s\S]*?>/gi, "").replace(/<!--[\s\S]*?-->/g, "").trim();
   if (!/^<svg[\s>]/i.test(s) || !/<\/svg>\s*$/i.test(s)) return { ok: false, error: "That is not SVG code (it must start with <svg and end with </svg>)." };
   if (s.length > 250_000) return { ok: false, error: "That SVG is too large (max 250 KB)." };
   if (/<(script|foreignObject|iframe|embed|object|use[^>]+href\s*=\s*["']?(?:https?:|\/\/))/i.test(s) || /\son[a-z]+\s*=/i.test(s) || /(javascript|vbscript):/i.test(s) || /<!ENTITY/i.test(s) || /href\s*=\s*["']?(https?:|\/\/|data:text)/i.test(s))
@@ -111,3 +111,22 @@ export function replaceSvg(files: DraftFile[], page: string, index: number, svg:
 }
 
 export const isImagePath = (p: string) => IMG_EXT.test(p);
+
+export type ImageSlot = { path: string; alt: string; width?: number; height?: number; page: string };
+const attr = (tag: string, a: string) => tag.match(new RegExp(`\\s${a}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i"))?.slice(1).find((x) => x !== undefined);
+/** The pictures of a draft that exist as files in it, with the alt text and size the page gives each (first use wins).
+    Raster pictures only by default: vectors are replaced with replaceSvg or the SVG upload, not generated. */
+export function imageSlots(files: DraftFile[], opts: { raster?: boolean } = {}): ImageSlot[] {
+  const have = new Set(files.map((f) => f.path)); const out = new Map<string, ImageSlot>();
+  for (const f of files) {
+    if (f.b64 || !/\.html?$/i.test(f.path)) continue;
+    for (const m of f.content.matchAll(/<img\b[^>]*>/gi)) {
+      const src = attr(m[0], "src"); if (!src || isExternal(src) || src.startsWith("data:")) continue;
+      const path = resolve(src.startsWith("/") ? "" : dirOf(f.path), src.replace(/^\//, ""));
+      if (!have.has(path) || out.has(path) || (opts.raster && !/\.(png|jpe?g|webp|gif|avif)$/i.test(path))) continue;
+      const w = Number(attr(m[0], "width")), h = Number(attr(m[0], "height"));
+      out.set(path, { path, alt: (attr(m[0], "alt") ?? "").trim(), width: w > 0 ? w : undefined, height: h > 0 ? h : undefined, page: f.path });
+    }
+  }
+  return [...out.values()];
+}

@@ -134,7 +134,78 @@ const FAQ: SectionVariant[] = [
     </div>`) },
 ];
 
+const h2 = (t: string, gap = "28px") => `<h2 style="margin:0 0 ${gap};font-size:clamp(24px,3vw,34px);line-height:1.15">${t}</h2>`;
+const btn = (label: string, solid = true) => `<a href="#" style="display:inline-block;padding:12px 22px;border-radius:10px;font-weight:600;text-decoration:none;${solid ? `background:${primary};color:#fff` : `border:1px solid ${border};color:${text}`}">${label}</a>`;
+const pic = (label: string, css: string) => `<div role="img" aria-label="${label}" style="${css};background:${surface};border:1px solid ${border}"></div>`;
+
+const CTA: SectionVariant[] = [
+  { id: "c1", name: "Centred statement", description: "One sentence and one button, centred.", html: wrap(`
+    <div style="text-align:center;max-width:640px;margin:0 auto">${h2("Say what you want people to do next", "14px")}
+      <p style="margin:0 0 24px;color:${muted};line-height:1.55">One short line on what happens after they click.</p>${btn("Plan your visit")}</div>`, "84px 24px") },
+  { id: "c2", name: "Split with button panel", description: "The reason on the left, the action on the right.", html: wrap(`
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:28px;align-items:center;background:${surface};border:1px solid ${border};border-radius:20px;padding:36px">
+      <div>${h2("A clear reason to act now", "10px")}<p style="margin:0;color:${muted};line-height:1.55">Two plain sentences that answer what they get and what it costs them.</p></div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:flex-end">${btn("Get started")}${btn("Ask a question", false)}</div></div>`) },
+  { id: "c3", name: "Full-width band", description: "A coloured band with the button on the same line.", html: `<section style="padding:44px 24px;background:${primary};color:#fff">
+    <div style="max-width:1100px;margin:0 auto;display:flex;gap:20px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+      <p style="margin:0;font-size:clamp(20px,2.6vw,28px);font-weight:600;line-height:1.25;max-width:640px">A single sentence that earns the click.</p>
+      <a href="#" style="display:inline-block;padding:12px 22px;border-radius:10px;font-weight:700;text-decoration:none;background:#fff;color:${primary}">Take the next step</a></div></section>` },
+];
+
+const FEATURES: SectionVariant[] = [
+  { id: "s1", name: "Three columns", description: "Three offers side by side, each with a drawn mark.", html: wrap(`${h2("What we offer")}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:28px">${["First offer", "Second offer", "Third offer"].map((t) => `<div>
+      <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true" style="margin-bottom:14px"><circle cx="20" cy="20" r="17" stroke="${accent}" stroke-width="2.5"/><path d="M13 21l5 5 9-11" stroke="${accent}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div style="font-weight:700;font-size:18px;margin-bottom:6px">${t}</div><div style="color:${muted};line-height:1.55">Two plain sentences about what it is and who it helps.</div></div>`).join("")}</div>`) },
+  { id: "s2", name: "Rows with a rule", description: "A simple list: name on the left, description on the right.", html: wrap(`${h2("Ways we help")}
+    <div>${["First way", "Second way", "Third way", "Fourth way"].map((t, i) => `<div style="display:grid;grid-template-columns:1fr 1.6fr;gap:24px;padding:20px 0;border-top:${i ? `1px solid ${border}` : `1px solid ${text}`}"><div style="font-weight:700">${t}</div><div style="color:${muted};line-height:1.55">What this looks like in practice, in one or two sentences.</div></div>`).join("")}</div>`) },
+  { id: "s3", name: "Tiles of different size", description: "One wide tile and three narrower ones.", html: wrap(`${h2("What is on offer")}
+    <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:16px">
+      <div style="grid-column:span 4;background:${surface};border:1px solid ${border};border-radius:18px;padding:30px;min-height:180px"><div style="font-weight:700;font-size:22px;margin-bottom:8px">The main thing</div><div style="color:${muted};line-height:1.55;max-width:420px">The offer most people come for, in two sentences.</div></div>
+      <div style="grid-column:span 2;background:${primary};color:#fff;border-radius:18px;padding:30px"><div style="font-weight:700;font-size:18px;margin-bottom:8px">Second</div><div style="opacity:.85;line-height:1.5">A short line.</div></div>
+      <div style="grid-column:span 2;background:${surface};border:1px solid ${border};border-radius:18px;padding:30px"><div style="font-weight:700;font-size:18px;margin-bottom:8px">Third</div><div style="color:${muted};line-height:1.5">A short line.</div></div>
+      <div style="grid-column:span 4;background:${surface};border:1px solid ${border};border-radius:18px;padding:30px"><div style="font-weight:700;font-size:18px;margin-bottom:8px">Fourth</div><div style="color:${muted};line-height:1.55">Another offer, in one or two sentences.</div></div></div>`) },
+];
+
+const field = (label: string, input: string) => `<label style="display:grid;gap:4px;font-weight:600;font-size:14px">${label}${input}</label>`;
+const inp = (extra: string) => `<input ${extra} style="padding:11px 12px;border:1px solid ${border};border-radius:10px;font:inherit">`;
+const CONTACT: SectionVariant[] = [
+  { id: "k1", name: "Details and form", description: "Contact details on the left, a message form on the right.", html: wrap(`
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:36px">
+      <div>${h2("Get in touch", "14px")}<p style="margin:0 0 18px;color:${muted};line-height:1.55">Tell people how quickly you answer.</p>
+        <div style="display:grid;gap:8px"><div><b>Address</b><br><span style="color:${muted}">[street, city]</span></div><div><b>Phone</b><br><span style="color:${muted}">[phone number]</span></div><div><b>Email</b><br><span style="color:${muted}">[email address]</span></div></div></div>
+      <form action="mailto:" method="post" enctype="text/plain" style="display:grid;gap:12px">
+        ${field("Your name", inp('name="name" type="text" autocomplete="name"'))}${field("Email", inp('name="email" type="email" autocomplete="email"'))}
+        ${field("Message", `<textarea name="message" rows="4" style="padding:11px 12px;border:1px solid ${border};border-radius:10px;font:inherit"></textarea>`)}
+        <button type="submit" style="justify-self:start;padding:12px 22px;border:0;border-radius:10px;background:${primary};color:#fff;font:inherit;font-weight:600;cursor:pointer">Send message</button></form></div>`) },
+  { id: "k2", name: "Details strip", description: "Address, phone and email in one row, no form.", html: wrap(`${h2("Find us", "20px")}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px;border-top:1px solid ${border};padding-top:22px">
+      <div><div style="font-weight:700;margin-bottom:4px">Visit</div><div style="color:${muted};line-height:1.5">[street, city]<br>[opening times]</div></div>
+      <div><div style="font-weight:700;margin-bottom:4px">Call</div><div style="color:${muted};line-height:1.5">[phone number]</div></div>
+      <div><div style="font-weight:700;margin-bottom:4px">Write</div><div style="color:${muted};line-height:1.5">[email address]</div></div></div>`) },
+];
+
+const GALLERY: SectionVariant[] = [
+  { id: "g1", name: "Even grid", description: "Six equal tiles. Click a tile in the preview to put a picture in it.", html: wrap(`${h2("Gallery")}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">${[1, 2, 3, 4, 5, 6].map(() => pic("Placeholder picture", "aspect-ratio:4/3;border-radius:14px")).join("")}</div>`) },
+  { id: "g2", name: "Large and small", description: "One big picture with a strip of small ones beside it.", html: wrap(`${h2("Moments")}
+    <div style="display:grid;grid-template-columns:2fr 1fr;gap:14px">${pic("Placeholder picture", "grid-row:span 3;min-height:320px;border-radius:16px")}${[1, 2, 3].map(() => pic("Placeholder picture", "min-height:100px;border-radius:14px")).join("")}</div>`) },
+];
+
+const TEAM: SectionVariant[] = [
+  { id: "p1", name: "Portrait grid", description: "Round portraits with a name and role under each.", html: wrap(`${h2("Meet the team")}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:26px">${["First name", "Second name", "Third name", "Fourth name"].map((n) => `<div style="text-align:center">${pic("Placeholder portrait", "width:120px;height:120px;border-radius:50%;margin:0 auto 12px")}<div style="font-weight:700">${n}</div><div style="color:${muted};font-size:15px">Role</div></div>`).join("")}</div>`) },
+  { id: "p2", name: "One person, a short letter", description: "A featured leader with a few lines in their own voice.", html: wrap(`
+    <div style="display:grid;grid-template-columns:minmax(200px,1fr) 2fr;gap:36px;align-items:center">${pic("Placeholder portrait", "aspect-ratio:4/5;border-radius:18px")}
+      <div>${h2("A word from [name]", "14px")}<p style="margin:0 0 14px;color:${muted};line-height:1.65">Three or four sentences, written the way this person talks. Say who you are and what you hope visitors find here.</p><div style="font-weight:700">[Name], [role]</div></div></div>`) },
+];
+
 export const SECTION_LIBRARY: SectionType[] = [
+  { key: "cta", label: "Call to action", variants: CTA },
+  { key: "features", label: "Services", variants: FEATURES },
+  { key: "contact", label: "Contact", variants: CONTACT },
+  { key: "gallery", label: "Gallery", variants: GALLERY },
+  { key: "team", label: "Team", variants: TEAM },
   { key: "testimonials", label: "Testimonials", variants: TESTIMONIALS },
   { key: "pricing", label: "Pricing", variants: PRICING },
   { key: "faq", label: "FAQ", variants: FAQ },

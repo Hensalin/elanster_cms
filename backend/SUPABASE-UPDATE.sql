@@ -112,3 +112,21 @@ CREATE TABLE IF NOT EXISTS reference_analyses (
   analysis jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Draft history: undo / redo / restore for AI drafts (pictures are stored once per draft and referenced by hash)
+ALTER TABLE site_drafts ADD COLUMN IF NOT EXISTS history_seq integer;
+CREATE TABLE IF NOT EXISTS site_draft_versions (
+  id text PRIMARY KEY,
+  draft_id text NOT NULL REFERENCES site_drafts(id) ON DELETE CASCADE,
+  seq integer NOT NULL,
+  label text NOT NULL,
+  files jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS site_draft_versions_seq ON site_draft_versions (draft_id, seq);
+CREATE TABLE IF NOT EXISTS site_draft_blobs (
+  draft_id text NOT NULL REFERENCES site_drafts(id) ON DELETE CASCADE,
+  hash text NOT NULL,
+  content text NOT NULL,
+  PRIMARY KEY (draft_id, hash)
+);

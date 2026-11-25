@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import type { DraftFile } from "@/db/schema";
 import { admin, fail, json } from "@/lib/http";
 import { draftFields } from "@/lib/draftfields";
+import { commitDraft } from "@/lib/drafthistory";
 import { replaceImage, replaceSvg, uploadSchema } from "@/lib/draftassets";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -24,6 +25,6 @@ export const PUT = admin<Ctx>(async (req, c) => {
   if (!r.ok) return fail(r.error, 422);
   const total = r.files.reduce((n, f) => n + f.content.length, 0);
   if (total > 40_000_000) return fail("The website would be too large with this picture. Use a smaller file.", 422);
-  await db.update(schema.siteDrafts).set({ files: r.files }).where(eq(schema.siteDrafts.id, cur.id));
+  await commitDraft(cur, r.files, d.kind === "image" ? "Replaced a picture" : "Replaced a vector");
   return json({ ok: true, files: r.files, textFields: draftFields(r.files) });
 }, { superOnly: true });

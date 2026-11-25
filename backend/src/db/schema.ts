@@ -263,8 +263,26 @@ export const siteDrafts = pgTable("site_drafts", {
   files: jsonb("files").$type<DraftFile[]>().notNull().default(sql`'[]'::jsonb`),
   websiteId: text("website_id").references(() => websites.id, { onDelete: "set null" }), // set once it is published
   createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+  historySeq: integer("history_seq"), // which saved version the draft's files currently are (null = the newest)
   createdAt: createdAt(), updatedAt: updatedAt(), deletedAt: deletedAt(),
 });
+
+// Undo / redo / restore for a draft (lib/drafthistory.ts). One row per saved state; pictures are kept once in the blobs table and
+// referenced by hash, so many versions do not multiply photo storage.
+export type VersionFile = DraftFile & { hash?: string };
+export const siteDraftVersions = pgTable("site_draft_versions", {
+  id: id(),
+  draftId: text("draft_id").notNull().references(() => siteDrafts.id, { onDelete: "cascade" }),
+  seq: integer("seq").notNull(),
+  label: text("label").notNull(),
+  files: jsonb("files").$type<VersionFile[]>().notNull(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("site_draft_versions_seq").on(t.draftId, t.seq)]);
+export const siteDraftBlobs = pgTable("site_draft_blobs", {
+  draftId: text("draft_id").notNull().references(() => siteDrafts.id, { onDelete: "cascade" }),
+  hash: text("hash").notNull(),
+  content: text("content").notNull(),
+}, (t) => [primaryKey({ columns: [t.draftId, t.hash] })]);
 
 // Template gallery activity: a row for every time a template is previewed (view) or turned into a draft (use). Drives "Trending" and "Best".
 export const templateEvents = pgTable("template_events", {

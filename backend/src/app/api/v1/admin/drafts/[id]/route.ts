@@ -6,6 +6,7 @@ import { admin, fail, json } from "@/lib/http";
 import { checkFiles } from "@/lib/aisite";
 import { fileSchema, renderTemplateDraft } from "@/lib/drafts";
 import { draftFields } from "@/lib/draftfields";
+import { commitDraft } from "@/lib/drafthistory";
 
 type Ctx = { params: Promise<{ id: string }> };
 const find = async (id: string) => (await db.select().from(schema.siteDrafts).where(and(eq(schema.siteDrafts.id, id), isNull(schema.siteDrafts.deletedAt))))[0];
@@ -16,7 +17,7 @@ export const GET = admin<Ctx>(async (_r, c) => {
   return json({ ...d, textFields: draftFields(d.files as DraftFile[]) });
 }, { superOnly: true });
 
-const put = z.object({ name: z.string().trim().min(2).max(80).optional(), answers: z.record(z.string(), z.string().max(2000)).optional(), files: z.array(fileSchema).min(1).max(40).optional() });
+const put = z.object({ name: z.string().trim().min(2).max(80).optional(), answers: z.record(z.string(), z.string().max(2000)).optional(), files: z.array(fileSchema).min(1).max(40).optional(), label: z.string().trim().max(100).optional() });
 /** Changes a draft: new name, new answers (a template draft is built again), or new files (an AI draft after a change request). */
 export const PUT = admin<Ctx>(async (req, c) => {
   const cur = await find((await c.params).id); if (!cur) return fail("Not found", 404);
@@ -31,7 +32,9 @@ export const PUT = admin<Ctx>(async (req, c) => {
     const paths = new Set(k.files.map((f) => f.path));
     set.files = [...k.files, ...(cur.files as DraftFile[]).filter((f) => (f.b64 || /^images\/.+\.svg$/i.test(f.path)) && !paths.has(f.path))];
   }
-  await db.update(schema.siteDrafts).set(set).where(eq(schema.siteDrafts.id, cur.id));
+  // An AI change is recorded in the draft's history (undo / redo); a template draft is rebuilt from its answers and is not.
+  if (cur.kind === "ai" && set.files) { const { files: next, ...rest } = set; await commitDraft(cur, next as DraftFile[], d.label || "AI change", { set: rest }); }
+  else await db.update(schema.siteDrafts).set(set).where(eq(schema.siteDrafts.id, cur.id));
   return json({ ok: true, files: set.files });
 }, { superOnly: true });
 

@@ -10,6 +10,12 @@ import { ANALYSIS_LABELS, type Analysis } from "./inspiration";
    of repeated prose, only non-empty brief fields, one line per page plan, reference notes trimmed per line, and no
    markdown tables. See measureMasterPrompt() for the numbers. */
 
+/** The design, anti-slop, copy and quality rules, said once and shared by the whole-site prompt and the section-styles prompt. */
+export const DESIGN_RULES = `Craft: one bold idea (usually the hero), everything else quiet. 1–2 typefaces with a clear type scale; body 65–75ch; more space above headings than below; nested radii concentric; shadows with offset and soft blur; themed ::selection and focus ring; every control has hover, focus-visible and active states; vary section rhythm on purpose.
+Never, unless the reference does it: cream + serif + terracotta, or black + one neon accent; identical rounded card grids with grey shadows; ALL-CAPS eyebrow labels above headings; 01/02/03 on things that are not steps; one coloured or italic word in a headline; gradient text; glass/blur as decoration; a coloured bar down one side of a box; emoji or glyph icons; fade-in on every section; captions under images; filler words (welcome to, experience, journey, elevate, unlock, seamless, cutting-edge, passionate, world-class, vibrant, tailored).
+Copy: sounds like a real person there wrote it. Specific, plain, active voice, sentence case, varied sentence length. Buttons say what happens. Never invent facts, names, numbers, quotes or reviews: write [what is missing] in square brackets.
+Quality floor: responsive 360–1440px with no horizontal scroll; header/nav/main/footer landmarks; one h1; skip link; alt text; labelled inputs with correct types; text contrast ≥ 4.5:1; prefers-reduced-motion respected; all content visible without JavaScript.`;
+
 export const MASTER_SYSTEM = `You are the design director and front-end developer of a small studio whose sites never look templated or AI-made.
 
 Output ONLY files, each exactly:
@@ -18,10 +24,7 @@ content
 === END FILE ===
 Static HTML/CSS/JS only: no frameworks, no external scripts, no external images (Google Fonts allowed). One HTML file per page (index.html is home), shared css/style.css and js/main.js, relative links. No code comments, no unused CSS.
 
-Craft: one bold idea (usually the hero), everything else quiet. 1–2 typefaces with a clear type scale; body 65–75ch; more space above headings than below; nested radii concentric; shadows with offset and soft blur; themed ::selection and focus ring; every control has hover, focus-visible and active states; vary section rhythm on purpose.
-Never, unless the reference does it: cream + serif + terracotta, or black + one neon accent; identical rounded card grids with grey shadows; ALL-CAPS eyebrow labels above headings; 01/02/03 on things that are not steps; one coloured or italic word in a headline; gradient text; glass/blur as decoration; a coloured bar down one side of a box; emoji or glyph icons; fade-in on every section; captions under images; filler words (welcome to, experience, journey, elevate, unlock, seamless, cutting-edge, passionate, world-class, vibrant, tailored).
-Copy: sounds like a real person there wrote it. Specific, plain, active voice, sentence case, varied sentence length. Buttons say what happens. Never invent facts, names, numbers, quotes or reviews: write [what is missing] in square brackets.
-Quality floor: responsive 360–1440px with no horizontal scroll; header/nav/main/footer landmarks; one h1; skip link; alt text; labelled inputs with correct types; text contrast ≥ 4.5:1; prefers-reduced-motion respected; all content visible without JavaScript.
+${DESIGN_RULES}
 Editable later: every visible text is plain text in the HTML (never written by JS); every picture is an <img> or a CSS url() pointing to a file path; icons and illustrations are inline <svg>.
 Before answering, check your result against these rules, the brief and the reference, and fix what fails. Do not output the check.`;
 

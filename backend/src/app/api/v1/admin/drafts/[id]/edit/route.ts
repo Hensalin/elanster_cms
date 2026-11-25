@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import type { DraftFile } from "@/db/schema";
 import { admin, fail, json } from "@/lib/http";
 import { applyDraftEdits, draftFields, knownKeys } from "@/lib/draftfields";
+import { commitDraft } from "@/lib/drafthistory";
 
 type Ctx = { params: Promise<{ id: string }> };
 const find = async (id: string) => (await db.select().from(schema.siteDrafts).where(and(eq(schema.siteDrafts.id, id), isNull(schema.siteDrafts.deletedAt))))[0];
@@ -23,6 +24,6 @@ export const PUT = admin<Ctx>(async (req, c) => {
   for (const [k, v] of Object.entries(values)) if (keys.has(k)) clean[k] = v;
   if (!Object.keys(clean).length) return json({ ok: true, changed: 0, files });
   const { files: nextFiles, changed } = applyDraftEdits(files, clean);
-  if (changed) await db.update(schema.siteDrafts).set({ files: nextFiles }).where(eq(schema.siteDrafts.id, cur.id));
+  if (changed) await commitDraft(cur, nextFiles, "Edited text", { coalesce: true });   // typing makes one version, not one per keystroke
   return json({ ok: true, changed, files: nextFiles, textFields: draftFields(nextFiles) });
 }, { superOnly: true });

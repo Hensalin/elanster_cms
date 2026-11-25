@@ -4,10 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, RefreshCw, Trash2 } from "lucide-react";
 import { api, useToast } from "@/components/ui";
-import { Preview, type DFile } from "@/components/DraftPreview";
+import { Preview, type DFile, type EditMsg } from "@/components/DraftPreview";
+import { useSections } from "@/components/useSections";
 import { DraftTextEditor, type DraftFields } from "@/components/DraftTextEditor";
 import { AddSection } from "@/components/AddSection";
 import { useClickEdit } from "@/components/DraftClickEdit";
+import { DraftHistory } from "@/components/DraftHistory";
+import { DraftImages } from "@/components/DraftImages";
+import { DraftStyles } from "@/components/DraftStyles";
 
 type Q = { key: string; label: string; type: "text" | "textarea" | "color" | "list"; default: string; required: boolean; help: string };
 type Draft = { id: string; name: string; kind: "template" | "ai"; source: { template?: string; answers?: Record<string, string>; brief?: any }; files: DFile[]; websiteId: string | null; textFields?: DraftFields };
@@ -21,6 +25,10 @@ export default function DraftPage() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onClickSaved = useCallback((files: DFile[], textFields: DraftFields) => setD((x) => (x ? { ...x, files, textFields: textFields ?? x.textFields } : x)), []);
   const click = useClickEdit({ draftId: id, files: d?.files ?? [], textFields: d?.textFields, page, onSaved: onClickSaved, toast });
+  const secs = useSections(id, page, d?.files);
+  const [addAfter, setAddAfter] = useState<number | null>(null);
+  const clickEdit = click.onEdit;
+  const onPreviewEdit = useCallback((m: EditMsg) => { if (m.type === "addAfter") setAddAfter(m.index); else clickEdit(m); }, [clickEdit]);
 
   const reload = async () => { const x: Draft = await api(`/api/v1/admin/drafts/${id}`); setD(x); return x; };
   useEffect(() => { (async () => { try {
@@ -37,7 +45,7 @@ export default function DraftPage() {
   };
   const applyChange = async () => { if (!d) return; setErr(""); setBusy("The AI is changing your website. This takes 1 to 3 minutes…");
     try { const r = await api("/api/v1/admin/ai/generate", { method: "POST", body: { brief: d.source.brief, previous: { files: d.files.filter((f) => !f.b64), feedback } } });
-      await api(`/api/v1/admin/drafts/${id}`, { method: "PUT", body: { files: r.files } }); await reload(); setFeedback(""); toast("Changed"); } catch (e) { setErr((e as Error).message); } finally { setBusy(""); } };
+      await api(`/api/v1/admin/drafts/${id}`, { method: "PUT", body: { files: r.files, label: `AI: ${feedback.trim().slice(0, 70)}` } }); await reload(); setFeedback(""); toast("Changed"); } catch (e) { setErr((e as Error).message); } finally { setBusy(""); } };
   const publish = async () => { setErr(""); setBusy("Publishing…");
     try { await api(`/api/v1/admin/drafts/${id}/publish`, { method: "POST", body: { gitRepo: repo, gitBranch: branch || "main", domain } }); toast(`${name} is now a website`); router.push("/websites"); } catch (e) { setErr((e as Error).message); setBusy(""); } };
 
@@ -48,7 +56,7 @@ export default function DraftPage() {
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 350px", gap: 18, alignItems: "start" }}>
       <div>
         {d.kind === "ai" && <p className="mut" style={{ margin: "0 0 8px", fontSize: 13 }}><b>Click to edit:</b> click any text in the preview and type (Enter saves, Esc cancels). Click a picture or icon to replace it. No AI is used, so changes are instant.</p>}
-        <Preview files={d.files} page={page} setPage={setPage} editable={d.kind === "ai"} onEdit={click.onEdit} />
+        <Preview files={d.files} page={page} setPage={setPage} editable={d.kind === "ai"} onEdit={onPreviewEdit} sections={secs} />
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {d.kind === "template" ? <div className="card"><h2 style={{ marginTop: 0 }}>Customise <small className="mut" style={{ fontWeight: 400 }}>{saved}</small></h2>
@@ -59,11 +67,14 @@ export default function DraftPage() {
               : <input id={"q-" + q.key} type="text" value={ans[q.key] ?? q.default} onChange={(e) => change({ answers: { ...ans, [q.key]: e.target.value } })} />}
             {q.type === "list" && <small>One item per line.</small>}</div>))}
           {!qs.length && <p className="mut">This design has no questions. Change the text after publishing, in the page editor.</p>}</div>
-        : <><div className="card"><h2 style={{ marginTop: 0 }}>Ask AI to change something bigger</h2>
+        : <><DraftHistory draftId={id} files={d.files} onMoved={onClickSaved} />
+          <DraftStyles draftId={id} files={d.files} page={page} secs={secs} onApplied={onClickSaved} />
+          <div className="card"><h2 style={{ marginTop: 0 }}>Ask AI to change something bigger</h2>
           <div className="field"><textarea rows={4} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="Make the hero bigger, use a darker blue, add a pricing section…" aria-label="What should change?" /></div>
           <button className="btn" disabled={!!busy || feedback.trim().length < 3} onClick={applyChange}><RefreshCw size={14} /> Apply change</button></div>
+          <DraftImages draftId={id} files={d.files} onDone={onClickSaved} />
           {d.textFields && <DraftTextEditor draftId={id} textFields={d.textFields} activePath={page} onSaved={(files, textFields) => setD((x) => (x ? { ...x, files, textFields } : x))} />}
-          <AddSection draftId={id} activePath={page} onAdded={(files, textFields) => setD((x) => (x ? { ...x, files, textFields } : x))} /></>}
+          <AddSection draftId={id} activePath={page} files={d.files} sections={secs} onAdded={onClickSaved} /></>}
         {d.websiteId ? <div className="card"><h2 style={{ marginTop: 0 }}>Published</h2><p className="mut">This draft is already a website.</p><Link className="btn dark" href="/websites">Open Websites</Link></div>
         : <form className="card" onSubmit={(e) => { e.preventDefault(); publish(); }}><h2 style={{ marginTop: 0 }}>Last step: publish</h2>
           <p className="mut" style={{ marginTop: -4 }}>Connect an empty GitHub repository. The files are saved there and the website joins your CMS.</p>
@@ -73,5 +84,6 @@ export default function DraftPage() {
           <button className="btn dark" disabled={!!busy}>Connect GitHub and publish</button></form>}
         {err && <p className="err-text" role="alert">{err}</p>}
         <button className="btn danger" onClick={async () => { if (!confirm(`Delete the draft “${d.name}”?`)) return; try { await api(`/api/v1/admin/drafts/${id}`, { method: "DELETE" }); router.push("/drafts"); } catch (e) { setErr((e as Error).message); } }}><Trash2 size={14} /> Delete draft</button>
-      </div></div>{click.ui}{el}</>);
+      </div></div>{click.ui}
+    {addAfter !== null && <AddSection draftId={id} activePath={page} files={d.files} sections={secs} presetAfter={addAfter} onAdded={onClickSaved} onClose={() => setAddAfter(null)} />}{el}</>);
 }
