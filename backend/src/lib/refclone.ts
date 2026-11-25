@@ -1,4 +1,5 @@
 import { safeFetch, sniffImage } from "./netguard";
+import { curlFetch } from "./curlfetch";
 import type { Ref } from "./framerrefs";
 import type { DraftFile } from "@/db/schema";
 
@@ -19,6 +20,16 @@ const ASSET_BYTES = 3_000_000;
 const TOTAL_ASSET_BYTES = 30_000_000;
 const ASSET_EXT = /\.(png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf)(\?|$)/i;
 const SKIP_EXT = /\.(css|js|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|pdf|xml|json|txt|zip|mp4)(\?|$)/i;
+
+/* Demo hosts behind Cloudflare answer curl but challenge Node's fetch. Try the normal fetch first and retry
+   only the challenge statuses through the equally SSRF-safe curl fetch. */
+const fetchPublic: typeof safeFetch = async (url, opts) => {
+  try {
+    const r = await safeFetch(url, opts);
+    if (r.ok || ![403, 429, 503].includes(r.status)) return r;
+  } catch { /* a challenge or network failure: try curl below */ }
+  return curlFetch(url, opts);
+};
 
 type RefItem = { abs: string; raws: Set<string> };
 type Pair = [string, string];
@@ -79,14 +90,14 @@ const fileFor = (u: string, start: URL, used: Set<string>) => {
 };
 
 const getText = async (url: string, max: number): Promise<{ text: string; url: string } | null> => {
-  try { const r = await safeFetch(url, { maxBytes: max, timeoutMs: 15_000, headers: { "user-agent": UA, accept: "text/html,text/css,application/javascript,*/*" } }); return r.ok ? { text: r.text(), url: r.url.toString() } : null; }
+  try { const r = await fetchPublic(url, { maxBytes: max, timeoutMs: 15_000, headers: { "user-agent": UA, accept: "text/html,text/css,application/javascript,*/*" } }); return r.ok ? { text: r.text(), url: r.url.toString() } : null; }
   catch { return null; }
 };
 
 /** Downloads one asset and returns the draft file plus the replacements for every way the page spelled its address. */
 async function downloadAsset(item: RefItem, index: number, spent: { n: number }): Promise<{ file: DraftFile; pairs: Pair[] } | null> {
   if (spent.n >= TOTAL_ASSET_BYTES) return null;
-  let r; try { r = await safeFetch(item.abs, { maxBytes: ASSET_BYTES, timeoutMs: 15_000, headers: { "user-agent": UA, accept: "image/*,font/*,*/*" } }); } catch { return null; }
+  let r; try { r = await fetchPublic(item.abs, { maxBytes: ASSET_BYTES, timeoutMs: 15_000, headers: { "user-agent": UA, accept: "image/*,font/*,*/*" } }); } catch { return null; }
   if (!r.ok) return null;
   if (spent.n + r.buf.length > TOTAL_ASSET_BYTES) return null;
   const u = new URL(item.abs); const ext = (u.pathname.match(/\.(png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf)$/i)?.[1] ?? "").toLowerCase();
