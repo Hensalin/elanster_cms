@@ -65,3 +65,27 @@ export function RepairBanner({ draftId, files, isClone, onApplied }: { draftId: 
     {err && <p className="err-text" role="alert" style={{ margin: "6px 0 0" }}>{err}</p>}
   </div>);
 }
+
+/** No blank picture places: when the draft has plain frames where photographs belong, they are filled with sample pictures (free online photos, or a drawn scene) by themselves. */
+export function BlankPicturesBanner({ draftId, files, onApplied }: { draftId: string; files: DFile[]; onApplied: (files: DFile[], textFields: DraftFields) => void }) {
+  const [blank, setBlank] = useState(0); const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [done, setDone] = useState("");
+  useEffect(() => {
+    let live = true;
+    api(`/api/v1/admin/drafts/${draftId}/fill-images`).then((r: { blank: number }) => { if (live) setBlank(r.blank); }).catch(() => {});
+    return () => { live = false; };
+  }, [draftId, files]);
+  const fill = async () => {
+    setBusy(true); setErr("");
+    try { const r = await api(`/api/v1/admin/drafts/${draftId}/fill-images`, { method: "POST", body: {} }); onApplied(r.files, r.textFields); setBlank(r.blank); setDone(`Filled ${r.online + r.drawn} picture place(s): ${r.online} online photo(s)${r.drawn ? `, ${r.drawn} drawn sample(s)` : ""}. Replace them with your own photos when you have them. You can undo this in History.`); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const tried = useRef(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (blank > 0 && !tried.current) { tried.current = true; void fill(); } }, [blank]);
+  if (!blank && !done) return null;
+  return (<div className="card" role="status" style={{ marginBottom: 14, borderColor: blank ? "#d97706" : undefined }}>
+    {blank ? <><b>{blank} picture place{blank === 1 ? " is" : "s are"} blank.</b> <span className="mut">{busy ? "Finding pictures for them…" : "They are filled with sample pictures by themselves."}</span>
+      <div style={{ marginTop: 8 }}><button type="button" className="btn dark sm" disabled={busy} onClick={fill}>{busy ? "Filling…" : "Fill them with sample pictures"}</button></div></> : <span style={{ color: "var(--ok, #16a34a)" }}>{done}</span>}
+    {err && <p className="err-text" role="alert" style={{ margin: "6px 0 0" }}>{err}</p>}
+  </div>);
+}
