@@ -33,6 +33,8 @@ Rules:
 - Think like a church communications writer before you write: who they are and how they sound, what a first-time visitor worries about, which facts are true and specific, and which are missing (never invent a missing one; write the text without it).
 - Never repeat wording: no two items, cards, rows or headings share a sentence, an opening phrase or the same rhythm. Write each from its own heading or role.
 - Place content the way a church site needs it: the church name, town and one hard fact (a service time) with one main action first; service times and address the same everywhere they appear; contact and directions easy to find; giving only if the brief gives a method; people only if named.
+- Write in the brief's language and use its time, date, phone and address formats. Service times, the address and the phone are written exactly the same wherever they appear. A copyright line carries the current year and the client's name.
+- A page is called the same thing in the menu, its heading, its buttons and the footer. A person is named only if the brief names them; a quote, award, rating or count is used only if the brief supplies it.
 - Where a text mentions a number of people, years, events or anything countable that the brief does not give, write it without the number.
 ${COPY}
 ${PAIN_POINTS}
@@ -142,6 +144,23 @@ export async function varyRepeats(files: DraftFile[], brief: Brief, existing = "
   return { files: files.map((f) => (next.get(f.path) !== f.content && next.has(f.path) ? { ...f, content: next.get(f.path)! } : f)), varied };
 }
 
+const ATTR_SYSTEM = `The texts below are NOT shown on the page as words: they are picture descriptions (alt), tooltips (title), accessible names (aria-label), form placeholders and button labels of a website copied from a reference. Rewrite each for ONE specific church. Reply with ONE JSON object and nothing else: {"<id>": "<new text>", ...} with every id.
+Rules: keep each text's job and about its length. A picture description says what such a picture shows in plain words and never claims it shows the client's own building, people or pastor unless the brief says so. A placeholder or label keeps its job ("Your name", "Your email", "Send message"). An accessible name says what the control does. Never mention the reference, its creator or its brand; use only facts from the client's brief; invent nothing.`;
+
+/** Picture descriptions, tooltips, accessible names, placeholders and button labels are text too: they are rewritten for the client in one small AI call, and replaced exactly where they stand. */
+export async function rewriteAttributes(files: DraftFile[], brief: Brief, existing = ""): Promise<{ files: DraftFile[]; changed: number }> {
+  const RE = /(\s)(alt|title|aria-label|placeholder)(\s*=\s*)"([^"<>]{3,160})"/gi; const VAL = /(<input\b[^>]*\btype=["'](?:submit|button)["'][^>]*\bvalue=)"([^"<>]{2,60})"/gi;
+  const seen = new Map<string, { id: string; attr: string; text: string }>(); let n = 0;
+  const skip = (t: string) => !/\p{L}{3}/u.test(t) || /^[\w./%-]+\.(svg|png|jpe?g|webp|gif|avif|ico|css|js|html?)$/i.test(t.trim()) || /^(https?:)?\/\//i.test(t.trim());
+  for (const f of files) { if (f.b64 || !/\.html?$/i.test(f.path)) continue; for (const m of f.content.matchAll(RE)) { const k = `${m[2].toLowerCase()}|${m[4]}`; if (!skip(m[4]) && !seen.has(k)) seen.set(k, { id: String(++n), attr: m[2].toLowerCase(), text: m[4] }); } for (const m of f.content.matchAll(VAL)) { const k = `value|${m[2]}`; if (!skip(m[2]) && !seen.has(k)) seen.set(k, { id: String(++n), attr: "value", text: m[2] }); } }
+  const items = [...seen.values()].slice(0, 160); if (!items.length) return { files, changed: 0 };
+  const user = `CLIENT BRIEF\n${facts(brief, existing)}\n\nTEXTS (id, kind, text):\n${items.map((x) => JSON.stringify({ id: x.id, kind: x.attr, text: x.text })).join("\n")}\n\nReturn the JSON object now.`;
+  const r = await askAI({ system: ATTR_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 8000, timeoutMs: 120_000 }); const got = parseJson(r.text);
+  const map = new Map(items.filter((x) => got[x.id] && got[x.id].length <= 200 && got[x.id] !== x.text).map((x) => [`${x.attr}|${x.text}`, got[x.id].replace(/"/g, "&quot;").replace(/</g, "&lt;")] as const)); let changed = 0;
+  const out = files.map((f) => { if (f.b64 || !/\.html?$/i.test(f.path)) return f; const html = f.content.replace(RE, (m, sp: string, a: string, eq: string, v: string) => { const t = map.get(`${a.toLowerCase()}|${v}`); if (!t) return m; changed++; return `${sp}${a}${eq}"${t}"`; }).replace(VAL, (m, pre: string, v: string) => { const t = map.get(`value|${v}`); if (!t) return m; changed++; return `${pre}"${t}"`; }); return html === f.content ? f : { ...f, content: html }; });
+  return { files: out, changed };
+}
+
 /** Rewrites (or, with mode "check", only corrects) every text of the site from the client's brief. One AI call per ~200 texts; nothing but the words changes. */
 export async function rewriteTexts(files: DraftFile[], brief: Brief, o: { existing?: string; ai?: boolean; mode?: "rewrite" | "check" } = {}): Promise<{ files: DraftFile[]; texts: number; changed: number; batches: number; notes: string[] }> {
   const out = { files, texts: 0, changed: 0, batches: 0, notes: [] as string[] };
@@ -191,6 +210,7 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
 
   // 1) text
   { const t = await rewriteTexts(cur, brief, { existing: o.existing, ai: o.ai }); cur = t.files; report.texts = t.texts; report.changedTexts = t.changed; report.batches = t.batches; report.notes.push(...t.notes); }
+  if (o.ai !== false) { try { const a = await rewriteAttributes(cur, brief, o.existing ?? ""); cur = a.files; if (a.changed) report.notes.push(`${a.changed} picture description(s), tooltip(s), form placeholder(s) and button label(s) were rewritten too.`); } catch { /* the texts above stand */ } }
   if (o.ai !== false) { try { const v = await varyRepeats(cur, brief, o.existing ?? ""); cur = v.files; if (v.varied) report.notes.push(`${v.varied} repeated sentence(s) on cards and lists were rewritten so each item says something different.`); } catch { /* the first rewrite stands */ } }
 
   { const st = removeInventedStats(cur, brief, o.existing ?? ""); cur = st.files; if (st.removed) report.notes.push(`${st.removed} strip(s) of big figures from the reference (members, events, years) were removed, because those numbers are not yours. Add your own real figures with Add section if you want them.`); }

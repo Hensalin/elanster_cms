@@ -6,7 +6,7 @@ import { briefSchema } from "@/lib/aibrief";
 import { hasAiKey } from "@/lib/aisite";
 import { commitDraft } from "@/lib/drafthistory";
 import { draftFields } from "@/lib/draftfields";
-import { makeResponsive, rewriteTexts, varyRepeats } from "@/lib/clonerewrite";
+import { makeResponsive, rewriteAttributes, rewriteTexts, varyRepeats } from "@/lib/clonerewrite";
 import { brandSwap, relinkDead, removeInventedStats, tidyMenu } from "@/lib/clonebrand";
 import { probeSite } from "@/lib/sitecheck";
 import { hit } from "@/lib/ratelimit";
@@ -37,6 +37,7 @@ export const POST = admin<Ctx>(async (_r, c, user) => {
     // cards that share one sentence get their own, the template's name and credits go, the menu and links are put right, the site is made phone-safe
     let varied = 0; let cur2 = t.files;
     try { const v = await varyRepeats(cur2, brief.data); cur2 = v.files; varied = v.varied; } catch { /* the check above stands */ }
+    try { cur2 = (await rewriteAttributes(cur2, brief.data)).files; } catch { /* the texts above stand */ }
     const ref = (cur.source as { reference?: { name?: string; creator?: string | null } }).reference;
     cur2 = brandSwap(cur2, brief.data, { refName: ref?.name, creator: ref?.creator ?? undefined, keepLogo: true }).files;
     cur2 = relinkDead(tidyMenu(removeInventedStats(cur2, brief.data).files).files).files;
