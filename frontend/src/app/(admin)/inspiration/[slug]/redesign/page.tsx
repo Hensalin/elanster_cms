@@ -109,7 +109,9 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   }, [slug, f, qs, qa, step, furthest]);
   const set = (k: keyof typeof f, v: string | string[]) => setF((x) => ({ ...x, [k]: v }));
   const tog = (k: "pages" | "features" | "goals", v: string) => set(k, f[k].includes(v) ? f[k].filter((x) => x !== v) : [...f[k], v]);
-  const basicsReady = f.purpose.trim().length >= 2 && f.name.trim().length >= 2 && f.about.trim().length >= 10;
+  const len = (v: string, min: number, max: number) => v.trim().length >= min && v.trim().length <= max;
+  // Same limits the server checks (briefSchema in aibrief.ts): going over now blocks the step instead of failing at the end.
+  const basicsReady = len(f.purpose, 2, 80) && len(f.name, 2, 80) && len(f.about, 10, 1200) && len(f.audience, 0, 300) && len(f.services, 0, 1500) && len(f.extra, 0, 1200);
   const contactReady = check("email", f.email, 0, 120).ok && check("phone", f.phone, 0, 60).ok && check("whatsapp", f.whatsapp, 0, 40).ok;
   const ok = basicsReady && f.pages.length > 0 && contactReady;
   // What each step itself needs before moving on (step 2 "Content" and step 1 "Taste" have no hard requirement).
@@ -124,7 +126,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
       const qaNotes = (qs ?? []).map((q) => qa[q.key]?.trim()).map((a, i) => a && `${(qs as Question[])[i].question} ${a}`).filter(Boolean).join("\n");
       const d = await api(`/api/v1/admin/inspiration/${slug}/build`, { method: "POST", body: {
         brief: { name: f.name, kind: f.purpose, about: f.about, audience: f.audience, services: f.services, tone: f.tone, mode: f.mode, goals: f.goals,
-          color: f.color, pages: f.pages, features: f.features, notes: [qaNotes, f.extra].filter(Boolean).join("\n"), phone: f.phone, email: f.email, whatsapp: f.whatsapp, address: f.address,
+          color: f.color, pages: f.pages, features: f.features, notes: [qaNotes, f.extra].filter(Boolean).join("\n").slice(0, 1200), phone: f.phone, email: f.email, whatsapp: f.whatsapp, address: f.address,
           social: f.social, language: f.language, inspiration: `Reference: ${ref?.name}`, fidelity: f.fidelity || "close", imageStyle: f.imageStyle || "reference" },
         existing: f.existing, colors: f.color2 ? [f.color2] : [], logo: logo ?? undefined, images: imgs } });
       clearSaved(slug); toast("Draft created"); router.push(`/drafts/${d.id}`);
