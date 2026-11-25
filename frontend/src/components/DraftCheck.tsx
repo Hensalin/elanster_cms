@@ -40,3 +40,24 @@ export function DraftCheck({ draftId, files, canRebuild, onApplied, onPolishProm
     {!hasBrief && checks && <p className="mut" style={{ fontSize: 12.5, marginBottom: 0 }}>The AI fix needs the brief you filled in. Drafts made from “Use as Design Reference” keep it.</p>}
   </div>);
 }
+
+/** A notice above the editor when a copied website lost files (styles, scripts, fonts) and so looks broken, with one button that fetches them again from the reference's demo. */
+export function RepairBanner({ draftId, files, isClone, onApplied }: { draftId: string; files: DFile[]; isClone: boolean; onApplied: (files: DFile[], textFields: DraftFields) => void }) {
+  const [lost, setLost] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [done, setDone] = useState("");
+  useEffect(() => {
+    if (!isClone) return; let live = true;
+    api(`/api/v1/admin/drafts/${draftId}/polish`).then((r: { checks: Check[] }) => { if (live) setLost(r.checks.find((c) => c.id === "files" && c.status === "fail")?.detail ?? ""); }).catch(() => {});
+    return () => { live = false; };
+  }, [draftId, files, isClone]);
+  if (!isClone || (!lost && !done)) return null;
+  const repair = async () => {
+    setBusy(true); setErr("");
+    try { const r = await api(`/api/v1/admin/drafts/${draftId}/repair`, { method: "POST", body: {} }); onApplied(r.files, r.textFields); setLost(""); setDone(r.added.length ? `Repaired: ${r.added.length} missing file(s) added. You can undo this in History.` : "Nothing could be fetched. The reference's demo may be offline."); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (<div className="card" role="status" style={{ marginBottom: 14, borderColor: lost ? "#d97706" : undefined }}>
+    {lost ? <><b>This copy looks broken because some files are missing.</b> <span className="mut">{lost.replace("Use “Repair this copy”.", "")}</span>
+      <div style={{ marginTop: 8 }}><button type="button" className="btn dark sm" disabled={busy} onClick={repair}>{busy ? "Fetching the missing files…" : "Repair this copy"}</button></div></> : <span style={{ color: "var(--ok, #16a34a)" }}>{done}</span>}
+    {err && <p className="err-text" role="alert" style={{ margin: "6px 0 0" }}>{err}</p>}
+  </div>);
+}

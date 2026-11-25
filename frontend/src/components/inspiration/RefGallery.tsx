@@ -29,7 +29,7 @@ export function RefGallery({ q }: { q: string }) {
   const [res, setRes] = useState<Res | null>(null); const [full, setFull] = useState<Ref | null>(null); const [limit, setLimit] = useState(48);
   useEffect(() => { const t = setTimeout(() => setDq(q), 250); return () => clearTimeout(t); }, [q]);
   useEffect(() => { api(`/api/v1/admin/inspiration?${new URLSearchParams({ q: dq, category: cat })}`).then(setRes).catch((e) => toast(e.message, true)); }, [dq, cat]); // eslint-disable-line
-  useEffect(() => setLimit(48), [dq, cat]);
+  useEffect(() => setLimit(48), [dq, cat]); // eslint-disable-line react-hooks/set-state-in-effect
   // each design appears once, in its first category; designs Framer did not categorise go to "More designs"
   const sections = useMemo(() => {
     if (!res || cat) return [];
