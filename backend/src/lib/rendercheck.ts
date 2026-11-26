@@ -10,6 +10,7 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import type { DraftFile } from "@/db/schema";
 import { homePath, htmlPages } from "./pagemanager";
 import type { Check } from "./sitecheck";
+import { assertPublicUrl } from "./netguard";
 
 /* The rendered check ("did it really look right?"): the draft is served from a temporary local address and opened in a
    real headless Chrome/Edge at phone, tablet and desktop widths through the browser's own DevTools protocol. A script runs
@@ -142,11 +143,11 @@ class Cdp {
   close() { try { this.ws.close(); } catch { /* already closed */ } }
 }
 
-async function launch(bin: string, profile: string): Promise<{ proc: ChildProcess; ws: string }> {
+async function launch(bin: string, profile: string, allowNet = false): Promise<{ proc: ChildProcess; ws: string }> {
   const proc = spawn(bin, [
     "--headless", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check",
     "--disable-background-networking", "--disable-sync", "--disable-extensions", "--mute-audio", "--hide-scrollbars",
-    "--force-device-scale-factor=1", "--host-resolver-rules=MAP * 127.0.0.1", "--remote-debugging-port=0",
+    "--force-device-scale-factor=1", ...(allowNet ? [] : ["--host-resolver-rules=MAP * 127.0.0.1"]), "--remote-debugging-port=0",
     `--user-data-dir=${profile}`, ...(process.env.RENDER_NO_SANDBOX === "1" ? ["--no-sandbox"] : []), "about:blank",
   ], { windowsHide: true });
   let err = "";
@@ -346,6 +347,45 @@ export async function evalInSite(files: DraftFile[], expression: string, o: { wi
   finally {
     cdp?.close(); if (browser) { try { browser.kill(); } catch { /* already gone */ } }
     if (server) await new Promise<void>((r) => server!.close(() => r()));
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+const MOTION_FACTS = `(function(){var all=document.querySelectorAll('*'),sticky=0,fixed=0,anim=0,trans=0,styled=0;for(var i=0;i<all.length&&i<4000;i++){var e=all[i],cs=getComputedStyle(e);if(cs.position==='sticky')sticky++;if(cs.position==='fixed')fixed++;if(cs.animationName&&cs.animationName!=='none')anim++;if(cs.transitionDuration&&cs.transitionDuration!=='0s')trans++;var st=e.getAttribute('style')||'';if(st.indexOf('transform')>-1||st.indexOf('opacity')>-1)styled++;}return {sticky:sticky,fixed:fixed,anim:anim,trans:trans,styled:styled,running:(document.getAnimations?document.getAnimations().length:0),height:document.documentElement.scrollHeight,sections:document.querySelectorAll('section').length,videos:document.querySelectorAll('video').length,canvases:document.querySelectorAll('canvas').length,svgs:document.querySelectorAll('svg').length};})()`;
+
+export type ShotImage = { type: "image/jpeg"; b64: string };
+/** Opens a LIVE page in a real browser and looks at it the way a person would: the top of the page, then scrolled down in steps (so reveal and scroll effects have run), then a phone view,
+    plus measured facts about its motion (sticky and fixed parts, CSS and script-driven animation). The pictures are only handed to the AI to look at; they are never stored or put on a site.
+    A public https address only (unless allowLocal, for tests). Returns nothing when no browser is installed. */
+export async function shootUrl(url: string, o: { allowLocal?: boolean; slices?: number; timeoutMs?: number } = {}): Promise<{ available: boolean; shots: ShotImage[]; facts: string; error?: string }> {
+  const bin = await browserPath(); if (!bin) return { available: false, shots: [], facts: "" };
+  try { const u = new URL(url); if (!o.allowLocal) { if (u.protocol !== "https:") return { available: true, shots: [], facts: "", error: "Only https pages can be opened." }; await assertPublicUrl(u, true); } }
+  catch (e) { return { available: true, shots: [], facts: "", error: (e as Error).message }; }
+  const dir = await mkdtemp(join(tmpdir(), "elanstercms-shoot-")); const profile = join(dir, ".profile");
+  let browser: ChildProcess | null = null; let cdp: Cdp | null = null; const shots: ShotImage[] = []; let facts = "";
+  try {
+    await mkdir(profile, { recursive: true });
+    const launched = await launch(bin, profile, true); browser = launched.proc; cdp = await Cdp.open(launched.ws);
+    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" }) as { targetId: string };
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
+    await cdp.send("Page.enable", {}, sessionId); await cdp.send("Runtime.enable", {}, sessionId);
+    const open = async (width: number, height: number) => {
+      await cdp!.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 700 }, sessionId);
+      const loaded = new Promise<void>((r) => { const off = cdp!.on("Page.loadEventFired", () => { off(); r(); }); setTimeout(() => { off(); r(); }, o.timeoutMs ?? 20_000); });
+      await cdp!.send("Page.navigate", { url }, sessionId); await loaded; await wait(2500);
+    };
+    const shot = async () => { const s = await cdp!.send("Page.captureScreenshot", { format: "jpeg", quality: 70, fromSurface: true, captureBeyondViewport: false }, sessionId) as { data?: string }; if (s.data) shots.push({ type: "image/jpeg", b64: s.data }); };
+    const measure = async () => { const r = await cdp!.send("Runtime.evaluate", { expression: MOTION_FACTS, returnByValue: true }, sessionId) as { result?: { value?: Record<string, number> } }; return r.result?.value; };
+    await open(1440, 900); await shot();
+    const before = await measure();
+    for (let i = 1; i <= (o.slices ?? 3); i++) { await cdp.send("Runtime.evaluate", { expression: `window.scrollTo(0, ${i * 800})` }, sessionId); await wait(1100); await shot(); }
+    const after = await measure();
+    await open(390, 844); await shot();
+    if (after) facts = `MOTION OBSERVED on the live reference while scrolling it in a browser (measured): ${after.sticky} sticky parts, ${after.fixed} fixed parts, ${after.anim} elements with CSS animation, ${after.trans} elements with CSS transitions, ${after.running} animations running, elements with script-driven inline transform or opacity ${before?.styled ?? 0} before scrolling and ${after.styled} after (script-driven reveal and scroll effects), ${after.sections} sections, page height ${after.height}px, ${after.videos} videos, ${after.canvases} canvases, ${after.svgs} SVG graphics. Nothing about motion that is not listed here was observed.`;
+    return { available: true, shots, facts };
+  } catch (e) { return { available: true, shots, facts, error: (e as Error).message }; }
+  finally {
+    cdp?.close(); if (browser) { try { browser.kill(); } catch { /* already gone */ } }
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }

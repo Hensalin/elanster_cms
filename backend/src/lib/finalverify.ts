@@ -3,6 +3,7 @@ import type { AnyNode, Element } from "domhandler";
 import type { DraftFile } from "@/db/schema";
 import { htmlPages } from "./pagemanager";
 import { contactCheck } from "./contactbind";
+import { rawDataUris } from "./htmlfix";
 
 /* The last check before a draft is saved, and the guard every AI pass has to survive. It asks what a visitor and the client would ask, not what a stylesheet
    would: is every requested page there, is the client's information on the site and correct, does every link and button lead somewhere real, is anything claimed
@@ -48,6 +49,10 @@ const NUMBER_CLAIMS = /(?:[$£€]\s?\d[\d,.]*|\b\d[\d,.]*\s?(?:%|\+|(?:k|m|year
 export function finalVerify(files: DraftFile[], brief: BriefLike, o: { existingText?: string } = {}): Verdict[] {
   const out: Verdict[] = []; const add = (id: string, status: Verdict["status"], label: string, detail: string) => out.push({ id: `verify-${id}`, group: "Content", status, label, detail });
   const pages = pageInfo(files); const all = pages.map((p) => p.text).join(" \n ").toLowerCase(); const allHtml = pages.map((p) => p.html).join("\n").toLowerCase();
+
+  // markup a regular expression cannot read (a raw < or > inside an inline address leaks onto the page as text)
+  const raw = rawDataUris(files);
+  add("markup", raw.length ? "fail" : "ok", "Page markup is clean", raw.length ? `Raw < or > inside an inline address on ${list(raw)}; it can show up as stray text on the page. Use a file or URL-encode it.` : "No inline address holds raw < or >.");
 
   // every requested page is present
   const wanted = (brief.pages ?? []).filter(Boolean);

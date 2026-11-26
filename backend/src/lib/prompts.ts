@@ -42,7 +42,7 @@ Every navigation link goes to a page that exists; the mobile menu opens and clos
 
 /** Files, structure and code quality. */
 export const ARCHITECTURE = `PROJECT STRUCTURE AND CODE
-Plan the folders first: index.html and one HTML file per page at the root; css/ (one shared style.css, a page file only when needed); js/ (main.js, vendor/ for libraries); images/ (organised, WebP or JPEG, sized for use, with width and height attributes and loading="lazy" below the first screen). One naming scheme (lower-case, hyphens), reusable class names by role, no duplicate CSS, no unneeded JavaScript, every relative path checked. When modifying an existing project, keep its files and change only what the task names.`;
+Plan the folders first: index.html and one HTML file per page at the root; css/ (one shared style.css, a page file only when needed); js/ (main.js, vendor/ for libraries); images/ (organised, WebP or JPEG, sized for use, with width and height attributes and loading="lazy" below the first screen). One naming scheme (lower-case, hyphens), reusable class names by role, no duplicate CSS, no unneeded JavaScript, every relative path checked. When modifying an existing project, keep its files and change only what the task names. Write the favicon as a file (favicon.svg, linked from every page); never put a raw < or > inside an attribute value (a data address must be URL-encoded), because many page parsers stop at the first > and leak the rest onto the page as text.`;
 
 /** Pictures: subject, source, treatment, honesty. */
 export const IMAGES = `IMAGES

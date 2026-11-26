@@ -18,6 +18,7 @@ import { agentEnabled, agentRefine } from "./agentrefine";
 import { deliveryReport } from "./report";
 import { renderCheck } from "./rendercheck";
 import { finalVerify } from "./finalverify";
+import { safeDataUris } from "./htmlfix";
 import { buildContract, contractText, type Contract } from "./contract";
 import { ANTI_SLOP, ARCHITECTURE, CONTENT_MAPPING, CONTENT_RESEARCH, DESIGN_SKILLS, FUNCTIONAL, IMAGES, EXISTING_PROJECT, MISSING_RULE, OUTPUT_TYPE, PAGE_COUNT, REFERENCE_ANALYSIS, SECTION_HINT, SEO_PERFORMANCE, MOTION_PLAN, SOURCES, siteTypeOf } from "./prompts";
 import type { Ref } from "./framerrefs";
@@ -67,7 +68,7 @@ Use relative links and paths. No external scripts. No code comments.`;
 
 const PAGE_BASE = `Write ONE page of the website. Output ONLY one file in the file format, named as given: it contains ONLY the page's content, a sequence of <section> elements for inside <main> (no <html>, <head>, header, footer or script tags). Use ONLY the CSS classes that exist in css/style.css below (add nothing new except through a second file css/<page>.css if the page truly needs extra styles; link nothing yourself). Use the motion attributes and classes the stylesheet defines. Use exactly one h1. Content comes only from the client's brief; invent no facts, names, times, numbers or quotes; leave out what the brief does not give. Use ONLY the picture files listed as assets (with alt text that describes the picture plainly and never claims it shows the client's own place or people unless the brief says so). Every link goes to a page of this site, a tel:, a mailto: or a real address from the brief.`;
 
-const PLAN_FULL = [PLAN_SYSTEM, REFERENCE_ANALYSIS, CONTENT_RESEARCH, DESIGN_SKILLS, CONTENT_MAPPING, MISSING_RULE, OUTPUT_TYPE, PAGE_COUNT, SOURCES, EXISTING_PROJECT, MOTION_PLAN].join("\n\n");
+export const PLAN_FULL = [PLAN_SYSTEM, REFERENCE_ANALYSIS, CONTENT_RESEARCH, DESIGN_SKILLS, CONTENT_MAPPING, MISSING_RULE, OUTPUT_TYPE, PAGE_COUNT, SOURCES, EXISTING_PROJECT, MOTION_PLAN].join("\n\n");
 const FOUNDATION_TASK = [FOUNDATION_BASE, FUNCTIONAL, ARCHITECTURE, SEO_PERFORMANCE, ANTI_SLOP].join("\n\n");
 const PAGE_TASK = [PAGE_BASE, FUNCTIONAL, IMAGES, SEO_PERFORMANCE].join("\n\n");
 
@@ -105,28 +106,40 @@ Brand colour (use exactly as the accent): ${brief.color}`;
   // 1) study the reference
   step("Studying the reference design…");
   const intel = await refIntel(ref);
-  // everything the model is shown: the reference's cover picture, then screenshots the client supplied (the reference's inner pages, or their own product screens such as a dashboard)
+  // everything the model is shown: the reference's cover picture, screenshots of its LIVE site taken by a browser (top, scrolled, phone), then screenshots the client supplied (inner pages, or their own product screens such as a dashboard)
+  const refShots: AIImage[] = intel.shots ?? [];
   const screenPics: AIImage[] = (o.screens ?? []).map((s) => ({ type: s.type, b64: s.b64 }));
-  const shots: AIImage[] = [...(intel.cover ? [intel.cover] : []), ...screenPics].slice(0, 6);
-  const picNote = shots.length ? `ATTACHED PICTURES (${shots.length}): ${intel.cover ? "the first is the reference's cover picture; " : ""}${screenPics.length ? `${screenPics.length} screenshot(s) the client supplied of the reference's inner pages or of their own product screens, such as a dashboard. ` : ""}Look at them closely and note to yourself what you SEE: layout, sections, components, navigation, colours, density, chart and table types. They are references to look at: never pictures for the site and never a source of business facts. Whatever they do not show is "not observed".` : "";
+  const shots: AIImage[] = [...(intel.cover ? [intel.cover] : []), ...refShots, ...screenPics].slice(0, 10);
+  const picNote = shots.length ? `ATTACHED PICTURES (${shots.length}), in this order: ${intel.cover ? "the reference's cover picture; " : ""}${refShots.length ? `${refShots.length} screenshots of the reference's LIVE site taken by a browser (the top of the page on a desktop, then scrolled further down, then a phone view); ` : ""}${screenPics.length ? `${screenPics.length} screenshot(s) the client supplied of the reference's inner pages or of their own product screens, such as a dashboard. ` : ""}Look at them closely and write down for yourself what you SEE: layout, sections and their order, components, navigation, colours, density, and the product screens drawn inside the page (their layout, tables, charts, chips). Use the measured motion facts to decide what moves. They are references to look at: never pictures for the site and never a source of business facts. Whatever they do not show is "not observed".` : "";
 
-  // 2) plan
+  // 2) plan: no plan, no site. A silent generic fallback is what makes every site look the same, so a failed plan is retried in simpler forms and then reported.
   step("Planning the pages and the design…");
-  let plan: Plan | null = null;
-  try {
-    const user = `${SECTION_HINT(siteTypeOf(brief.kind))}
+  const planUser = `${SECTION_HINT(siteTypeOf(brief.kind))}
 
 REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.facts || "(no design facts could be read; rely on the picture and the name)"}\n${picNote}\n\nCLIENT BRIEF\n${factText}\n\nPICTURE ASSETS (use only these paths):\n${assetList}\n\nLIBRARIES YOU MAY CHOOSE (each is added to the site as a local file):\n${catalogText()}\n\nMOTION KIT YOU MAY CHOOSE ("motion" ids; the chosen modules are written into the site as js/kit.js and css/kit.css):\n${kitCatalog()}\n\nReturn the JSON plan now.`;
-    const r = await ask({ system: PLAN_FULL, messages: [{ role: "user", content: user, ...(shots.length ? { images: shots } : {}) }], maxTokens: 9000, timeoutMs: 150_000, tier: "strong", think: true });
-    plan = await jsonOf(r.text);
-  } catch (e) { notes.push(`The design plan could not be made by the AI (${(e as Error).message.slice(0, 80)}), so a standard plan was used.`); }
-  if (!plan) { plan = fallbackPlan(brief); if (!notes.some((n) => /design plan/.test(n))) notes.push("The AI's plan could not be read, so a standard plan was used."); }
+  let plan: Plan | null = null; let planErr = "";
+  const attempts: { tier: "strong" | "main"; think: boolean; images: AIImage[]; extra: string }[] = [
+    { tier: "strong", think: true, images: shots, extra: "" },
+    { tier: "main", think: false, images: shots.slice(0, 3), extra: "\n\nReply with the JSON object only, no other text." },
+    { tier: "main", think: false, images: [], extra: "\n\nReply with the JSON object only, no other text." },
+  ];
+  for (const [i, a] of attempts.entries()) {
+    try {
+      const r = await ask({ system: PLAN_FULL, messages: [{ role: "user", content: planUser + a.extra, ...(a.images.length ? { images: a.images } : {}) }], maxTokens: 9000, timeoutMs: 150_000, tier: a.tier, think: a.think });
+      plan = await jsonOf(r.text); if (plan) break; planErr = "the reply was not a readable plan";
+    } catch (e) { planErr = (e as Error).message; }
+    if (i < attempts.length - 1) notes.push(`An attempt at the design plan did not work (${planErr.slice(0, 160)}); trying a simpler request.`);
+  }
+  if (!plan) {
+    if (process.env.ALLOW_FALLBACK_PLAN !== "1") throw new Error(`The AI could not make the design plan (${planErr.slice(0, 200)}). Nothing was built, because a generic fallback would not look like your reference. Try again in a minute, or check the AI settings.`);
+    plan = fallbackPlan(brief); notes.push("The design plan could not be made, so a generic plan was used.");
+  }
   if (plan.missing?.length) notes.push(`Questions for the client (facts the sections need): ${plan.missing.join(" ")}`);
   // the client's pages are the pages, whatever the plan says
   const wanted = (brief.pages?.length ? brief.pages : plan.pages.map((p) => p.name)).slice(0, 12);
   const pages: PlanPage[] = wanted.map((name, i) => { const hit = plan!.pages.find((p) => p.name.toLowerCase() === name.toLowerCase()) ?? plan!.pages[i]; const f = i === 0 ? "index.html" : `${slug(name)}.html`; return { file: f, name, title: (hit?.title || `${name} | ${brief.name}`).slice(0, 70), description: (hit?.description || `${name} at ${brief.name}.`).slice(0, 160), purpose: hit?.purpose ?? name, sections: hit?.sections ?? [], images: hit?.images }; });
   let planText = `DESIGN DIRECTION\n${plan.design}\n\nPAGES\n${pages.map((p) => `- ${p.file} (${p.name}): ${p.purpose}\n${p.sections.map((s) => `    * ${s}`).join("\n")}`).join("\n")}`;
-  const contract = buildContract({ brief, refName: ref.name, refUrl: ref.url, facts: intel.facts, hasCover: !!intel.cover, plan, pages: pages.map((p) => ({ file: p.file, name: p.name, purpose: p.purpose, sections: p.sections })), assets, existingText: o.existing });
+  const contract = buildContract({ brief, refName: ref.name, refUrl: ref.url, facts: intel.facts, hasCover: !!intel.cover || refShots.length > 0, plan, pages: pages.map((p) => ({ file: p.file, name: p.name, purpose: p.purpose, sections: p.sections })), assets, existingText: o.existing });
   planText += `\n\nCONTRACT (JSON: the agreed facts and decisions of the earlier stages; follow it, and use only confirmed_facts as business facts)\n${contractText(contract)}`;
   if (contract.technical_requirements.backend_required || contract.technical_requirements.integrations_not_configured.length) notes.push(`Needs a backend or outside service (not configured): ${contract.technical_requirements.integrations_not_configured.join(", ") || "see the plan"}.`);
   if (contract.reference.unavailable_information.length) notes.push(`Not available from the reference: ${contract.reference.unavailable_information.join(" ")}`);
@@ -139,8 +152,9 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
   if (vend.used.length) notes.push(`Libraries added from the design research: ${vend.used.map((l) => l.name).join(", ")}.`);
 
   // 2c) our own motion kit, only the modules the plan chose
-  const kit = buildKit(pickKit(plan.motion));
-  files.push(...kit.files); if (kit.files.length) notes.push(`Motion kit added: ${pickKit(plan.motion).map((m) => m.id).join(", ")}.`);
+  const kitMods = pickKit(Array.isArray(plan.motion) && plan.motion.length ? plan.motion : ["reveal", "header"]);   // a site always has at least entrances and a header that reacts
+  const kit = buildKit(kitMods);
+  files.push(...kit.files); if (kit.files.length) notes.push(`Motion kit added: ${kitMods.map((m) => m.id).join(", ")}.`);
 
   // 3) foundation
   step("Writing the shared design, header, footer and motion…");
@@ -177,13 +191,14 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
     const html = `<!doctype html>\n<html lang="${esc((brief.language || "en").slice(0, 2).toLowerCase())}">\n<head>\n<meta charset="utf-8">\n<title>${esc(p.title)}</title>\n<meta name="description" content="${esc(p.description)}">\n${head}${vt.head ? "\n" + vt.head : ""}${pageCss ? `\n<link rel="stylesheet" href="${pageCss}">` : ""}\n</head>\n<body>\n<a class="skip-link" href="#main">Skip to content</a>\n${header.replace("{{NAV}}", nav)}\n<main id="main">\n${w.html}\n</main>\n${footer}\n${vt.body ? vt.body + "\n" : ""}<script src="js/main.js"></script>\n</body>\n</html>\n`;
     files.push({ path: p.file, content: html });
   }
+  { const sd = safeDataUris(files); files.length = 0; files.push(...sd.files); if (sd.fixed) notes.push(`${sd.fixed} inline picture address(es) had raw < or > characters that break page parsers; they were encoded.`); }
   const textFiles = files.filter((f) => !f.b64 && !/^(js|css)\/vendor\//.test(f.path)); const ok = checkFiles(textFiles.map((f) => ({ path: f.path, content: f.content })));
   if (!ok.ok) throw new Error(`The AI's site could not be used: ${ok.error}`);
   let out = relinkDead(files).files;
   // the checks' findings (design, motion, phone, contrast) go back to the AI once or twice; a pass is kept only if the checks improve
   { o.onStep?.("Checking the design and fixing what is off"); const fx = await fixLoop(out, brief, { onStep: o.onStep, system: SYS }); out = fx.files; notes.push(...fx.notes); }
   // an agent with tools looks at the site (files, checks, screenshots, the reference) and fixes what a person would see; kept only if the checks improve
-  if (agentEnabled()) { o.onStep?.("A reviewer is looking at the site and fixing what is off"); const ag = await agentRefine(out, brief, { system: SYS, refName: ref.name, facts: intel.facts, cover: intel.cover, screens: screenPics, onStep: o.onStep }); out = ag.files; notes.push(...ag.notes); }
+  if (agentEnabled()) { o.onStep?.("A reviewer is looking at the site and fixing what is off"); const ag = await agentRefine(out, brief, { system: SYS, refName: ref.name, facts: intel.facts, cover: intel.cover, screens: [...refShots.slice(0, 2), ...screenPics], onStep: o.onStep }); out = ag.files; notes.push(...ag.notes); }
   // the client's colour is the accent, even when the AI chose a different main colour
   if (/^#[0-9a-f]{6}$/i.test(brief.color ?? "")) { const b = enforceBrand(out, brief.color); out = b.files; notes.push(...b.notes); }
   // a picture a page names that is not one of the assets is pointed at an asset that fits, never left broken

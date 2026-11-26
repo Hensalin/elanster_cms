@@ -41,12 +41,16 @@ class ProviderError extends Error {}
 /** The request itself is wrong or refused: no other provider will fix it, so it is not passed on. */
 class RequestError extends Error {}
 
-function statusError(status: number, service: string): Error {
-  if (status === 401 || status === 403) return new ProviderError(`The ${service} key is wrong, expired, or not allowed`);
-  if (status === 404) return new ProviderError(`${service}'s model name is not valid any more (check GEMINI_MODEL/ANTHROPIC_MODEL in the backend settings)`);
+/** What the provider said, short, so a refused request can be diagnosed instead of guessed at. */
+const detail = (body: string) => { try { const j = JSON.parse(body) as { error?: { message?: string } | string; message?: string }; const m = typeof j.error === "string" ? j.error : j.error?.message ?? j.message; if (m) return String(m).replace(/\s+/g, " ").slice(0, 220); } catch { /* not JSON */ } return body.replace(/\s+/g, " ").slice(0, 160); };
+
+function statusError(status: number, service: string, body = ""): Error {
+  const why = detail(body); const sfx = why ? `: ${why}` : "";
+  if (status === 401 || status === 403) return new ProviderError(`The ${service} key is wrong, expired, or not allowed${sfx}`);
+  if (status === 404) return new ProviderError(`${service}'s model name is not valid any more (check GEMINI_MODEL/ANTHROPIC_MODEL in the backend settings)${sfx}`);
   if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504 || status === 529) return new BusyError("The AI service is busy right now. Try again in a minute.");
-  if (status === 400) return new RequestError("The AI service rejected the request (check the model name in the backend settings)");
-  return new RequestError(`The AI service answered ${status}`);
+  if (status === 400) return new RequestError(`The AI service rejected the request${sfx} (if this keeps happening, check the model name in the backend settings)`);
+  return new RequestError(`The AI service answered ${status}${sfx}`);
 }
 
 async function askGemini(system: string, messages: AIMessage[], maxTokens: number, timeoutMs: number, key: string, modelName?: string): Promise<AIResult> {
@@ -63,8 +67,9 @@ async function askGemini(system: string, messages: AIMessage[], maxTokens: numbe
   } catch { throw new BusyError("Could not reach the AI service (or it took too long). Try again."); }
   if (!res.ok) {
     // A used-up quota is not "busy" for long, but the other provider (when configured) can take over now.
-    if (res.status === 429) { const body = await res.text().catch(() => ""); if (/quota|exceeded your current/i.test(body)) throw new BusyError("The Gemini free quota is used up for now (it resets daily). Wait, or put a paid GEMINI_API_KEY or an ANTHROPIC_API_KEY in the backend settings."); }
-    throw statusError(res.status, "Gemini");
+    const body = await res.text().catch(() => "");
+    if (res.status === 429) { if (/quota|exceeded your current/i.test(body)) throw new BusyError("The Gemini free quota is used up for now (it resets daily). Wait, or put a paid GEMINI_API_KEY or an ANTHROPIC_API_KEY in the backend settings."); }
+    throw statusError(res.status, "Gemini", body);
   }
   const j = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]; promptFeedback?: { blockReason?: string }; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number } };
   if (j.promptFeedback?.blockReason) throw new RequestError("Gemini declined to answer this request. Try rephrasing it.");
@@ -81,7 +86,7 @@ async function askAnthropic(system: string, messages: AIMessage[], maxTokens: nu
       // The system prompt is the same on every request (skills.ts), so it is cached: later requests read it at a fraction of the price.
       body: JSON.stringify({ model: modelName || process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5", max_tokens: think ? maxTokens + 8000 : maxTokens, ...(think ? { thinking: { type: "adaptive" } } : {}), system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages: messages.map((m) => (m.images?.length ? { role: m.role, content: [...m.images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.type, data: i.b64 } })), { type: "text", text: m.content }] } : { role: m.role, content: m.content })) }) });
   } catch { throw new BusyError("Could not reach the AI service (or it took too long). Try again."); }
-  if (!res.ok) throw statusError(res.status, "Anthropic");
+  if (!res.ok) throw statusError(res.status, "Anthropic", await res.text().catch(() => ""));
   const j = (await res.json()) as { content?: { type: string; text?: string }[]; stop_reason?: string; usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number } };
   const text = (j.content ?? []).filter((c) => c.type === "text").map((c) => c.text).join("");
   return { text, truncated: j.stop_reason === "max_tokens", usage: { input: (j.usage?.input_tokens ?? 0) + (j.usage?.cache_read_input_tokens ?? 0), output: j.usage?.output_tokens ?? 0, cached: j.usage?.cache_read_input_tokens ?? 0 } };
@@ -98,7 +103,7 @@ async function askCompat(system: string, messages: AIMessage[], maxTokens: numbe
       headers: { authorization: `Bearer ${process.env.OPENAI_COMPAT_API_KEY}`, "content-type": "application/json" },
       body: JSON.stringify({ model, max_tokens: maxTokens, messages: msgs }) });
   } catch { throw new BusyError("Could not reach the AI service (or it took too long). Try again."); }
-  if (!res.ok) throw statusError(res.status, "The free AI provider");
+  if (!res.ok) throw statusError(res.status, "The free AI provider", await res.text().catch(() => ""));
   const j = (await res.json()) as { choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } };
   const c = j.choices?.[0];
   return { text: c?.message?.content ?? "", truncated: c?.finish_reason === "length", usage: { input: j.usage?.prompt_tokens ?? 0, output: j.usage?.completion_tokens ?? 0, cached: j.usage?.prompt_tokens_details?.cached_tokens ?? 0 } };
