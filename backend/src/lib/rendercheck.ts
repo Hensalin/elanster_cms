@@ -313,3 +313,39 @@ export async function renderCheck(files: DraftFile[], o: { id?: string; deep?: b
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
+
+/** Runs a script inside the draft opened in a real browser and returns what it returned. For behaviour that needs real frames and scrolling (a stepper following the scroll, tabs
+    switching, a counter running): the script is an async expression, it may scroll and click, and its result must be JSON. Returns null when no browser is installed. */
+export async function evalInSite(files: DraftFile[], expression: string, o: { width?: number; height?: number; timeoutMs?: number } = {}): Promise<{ available: boolean; value?: unknown; error?: string }> {
+  const bin = await browserPath(); if (!bin) return { available: false };
+  const home = homePath(files) || htmlPages(files)[0]?.path;
+  if (!home) return { available: true, error: "The site has no page to open." };
+  const dir = await mkdtemp(join(tmpdir(), "elanstercms-eval-")); const profile = join(dir, ".profile");
+  let server: Server | null = null; let browser: ChildProcess | null = null; let cdp: Cdp | null = null;
+  try {
+    await mkdir(profile, { recursive: true });
+    for (const f of files) {
+      const p = resolve(dir, "./" + f.path.replace(/^\/+/, ""));
+      if (p !== dir && !p.startsWith(dir + sep)) continue;
+      await mkdir(dirname(p), { recursive: true });
+      await writeFile(p, f.b64 ? Buffer.from(f.content, "base64") : f.content);
+    }
+    const s = await serve(dir); server = s.server;
+    const launched = await launch(bin, profile); browser = launched.proc; cdp = await Cdp.open(launched.ws);
+    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" }) as { targetId: string };
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
+    await cdp.send("Page.enable", {}, sessionId); await cdp.send("Runtime.enable", {}, sessionId);
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: o.width ?? 1280, height: o.height ?? 800, deviceScaleFactor: 1, mobile: false }, sessionId);
+    const loaded = new Promise<void>((r) => { const off = cdp!.on("Page.loadEventFired", () => { off(); r(); }); setTimeout(() => { off(); r(); }, 15_000); });
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${s.port}/${home.replace(/^\/+/, "")}` }, sessionId);
+    await loaded; await wait(400);
+    const res = await cdp.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, timeout: o.timeoutMs ?? 30_000 }, sessionId) as { result?: { value?: unknown }; exceptionDetails?: { text?: string; exception?: { description?: string } } };
+    if (res.exceptionDetails) return { available: true, error: res.exceptionDetails.exception?.description || res.exceptionDetails.text || "The script failed." };
+    return { available: true, value: res.result?.value };
+  } catch (e) { return { available: true, error: (e as Error).message }; }
+  finally {
+    cdp?.close(); if (browser) { try { browser.kill(); } catch { /* already gone */ } }
+    if (server) await new Promise<void>((r) => server!.close(() => r()));
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}

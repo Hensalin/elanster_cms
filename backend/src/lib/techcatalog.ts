@@ -2,7 +2,7 @@ import type { DraftFile } from "@/db/schema";
 import { safeFetch } from "./netguard";
 
 /* Design research for the build: the libraries a reference-quality site may need, chosen from the real design requirements and added only when the plan asks for them
-   (never "just in case"). Each is MIT-licensed, pinned to an exact version, and downloaded once into the draft's own files (js/vendor, css/vendor), so the finished site has no
+   (never "just in case"). Each is open source with its licence listed (most are MIT; GSAP uses its own free licence, which is not MIT, so read gsap.com/standard-license before using it for a client), pinned to an exact version, and downloaded once into the draft's own files (js/vendor, css/vendor), so the finished site has no
    outside script and works offline. The AI picks from this list while planning; the CMS adds the files and the script and style tags. */
 
 export type Lib = { id: string; name: string; license: string; use: string; js: string[]; css: string[]; global: string; usage: string };
@@ -14,6 +14,8 @@ export const LIBS: Lib[] = [
   { id: "swiper", name: "Swiper 11.1.14", license: "MIT", use: "carousels and sliders with touch, keyboard and accessibility support (testimonial rows, galleries, event strips)", js: [`${CDN}/swiper@11.1.14/swiper-bundle.min.js`], css: [`${CDN}/swiper@11.1.14/swiper-bundle.min.css`], global: "Swiper", usage: "new Swiper('.swiper', { slidesPerView: 1, breakpoints: { 768: { slidesPerView: 2 } }, a11y: true })" },
   { id: "aos", name: "AOS 2.3.4", license: "MIT", use: "simple scroll-reveal attributes when a lighter option than GSAP is enough", js: [`${CDN}/aos@2.3.4/dist/aos.js`], css: [`${CDN}/aos@2.3.4/dist/aos.css`], global: "AOS", usage: "AOS.init({ duration: 800, once: true }); data-aos='fade-up' on elements" },
   { id: "glightbox", name: "GLightbox 3.3.0", license: "MIT", use: "picture galleries and video pop-ups that open in a lightbox", js: [`${CDN}/glightbox@3.3.0/dist/js/glightbox.min.js`], css: [`${CDN}/glightbox@3.3.0/dist/css/glightbox.min.css`], global: "GLightbox", usage: "GLightbox({ selector: '.glightbox' }); <a class='glightbox' href='big.jpg'>" },
+  { id: "chartjs", name: "Chart.js 4.4.4", license: "MIT", use: "real charts for a product dashboard (line, bar, doughnut) drawn from the demo-data file", js: [`${CDN}/chart.js@4.4.4/dist/chart.umd.js`], css: [], global: "Chart", usage: "new Chart(canvasEl, { type: 'line', data: { labels: [...], datasets: [{ data: [...], borderColor: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() }] }, options: { animation: { duration: 900 }, plugins: { legend: { display: false } } } }); give every canvas an aria-label and a text summary; numbers come from the client's own product or carry a 'Sample data' note" },
+  { id: "splitting", name: "Splitting 1.0.6", license: "MIT", use: "split a heading into words or characters for staggered word and line reveals", js: [`${CDN}/splitting@1.0.6/dist/splitting.min.js`], css: [`${CDN}/splitting@1.0.6/dist/splitting.css`], global: "Splitting", usage: "Splitting(); then <h1 data-splitting> gets .word/.char spans with --word-index and --char-index; animate them with CSS transition-delay: calc(var(--word-index) * 60ms) when the heading gets its is-in class" },
 ];
 const byId = new Map(LIBS.map((l) => [l.id, l]));
 

@@ -78,3 +78,7 @@ Every business fact you use has a source: the customer's brief, an uploaded docu
 
 export const EXISTING_PROJECT = `NEW OR EXISTING PROJECT
 Say whether this is a new project or a change to an existing one. For an existing project keep its folder structure, its working features and its CMS requirements, and change only what the task names; never delete or rename a working file without saying why.`;
+
+/** Added to the plan: the page must move with a reason, using the kit and libraries only where the design needs them. */
+export const MOTION_PLAN = `MOTION PLAN
+Plan how the site moves, from what the reference really does. Pick "motion" modules from the MOTION KIT list for what the design uses: stepper for a step-by-step product story with a sticky list, tabs to switch between product screens, filter for a list people can narrow, counters and bars only for figures the client gave, marquee for a strip of real names, reveal for entrances, parallax for one hero picture, header for a header that reacts. Choose libraries only for what the kit cannot do (chart for real charts in a dashboard, splitting for line or word reveals). Every moving part needs a reason; do not choose everything.`;

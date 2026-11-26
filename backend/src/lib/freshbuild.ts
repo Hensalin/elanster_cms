@@ -8,6 +8,7 @@ import { facts } from "./clonerewrite";
 import { refIntel } from "./refintel";
 import { findStockPhotos } from "./stockphotos";
 import { catalogText, pickLibs, vendorLibs, vendorTags } from "./techcatalog";
+import { buildKit, kitCatalog, pickKit } from "./motionkit";
 import { relinkDead } from "./clonebrand";
 import { enforceBrand } from "./brand";
 import { bindContacts } from "./contactbind";
@@ -18,7 +19,7 @@ import { deliveryReport } from "./report";
 import { renderCheck } from "./rendercheck";
 import { finalVerify } from "./finalverify";
 import { buildContract, contractText, type Contract } from "./contract";
-import { ANTI_SLOP, ARCHITECTURE, CONTENT_MAPPING, CONTENT_RESEARCH, DESIGN_SKILLS, FUNCTIONAL, IMAGES, EXISTING_PROJECT, MISSING_RULE, OUTPUT_TYPE, PAGE_COUNT, REFERENCE_ANALYSIS, SECTION_HINT, SEO_PERFORMANCE, SOURCES, siteTypeOf } from "./prompts";
+import { ANTI_SLOP, ARCHITECTURE, CONTENT_MAPPING, CONTENT_RESEARCH, DESIGN_SKILLS, FUNCTIONAL, IMAGES, EXISTING_PROJECT, MISSING_RULE, OUTPUT_TYPE, PAGE_COUNT, REFERENCE_ANALYSIS, SECTION_HINT, SEO_PERFORMANCE, MOTION_PLAN, SOURCES, siteTypeOf } from "./prompts";
 import type { Ref } from "./framerrefs";
 
 /* A fresh website in a reference's design, written from the client's own content: the way it works when a person looks at a site and builds a new one.
@@ -34,7 +35,7 @@ type Upload = { name: string; type: "image/png" | "image/jpeg" | "image/webp"; b
 type Asset = { path: string; about: string };
 export type PlanPage = { file: string; name: string; title: string; description: string; purpose: string; sections: string[]; images?: string[] };
 type PlanRef = { observed_sections?: string[]; responsive_behaviour?: string[]; interactions?: string[]; unavailable_information?: string[] };
-type Plan = { pages: PlanPage[]; design: string; libs?: string[]; missing?: string[]; output_type?: string; backend_required?: boolean; integrations?: string[]; assumptions?: string[]; reference?: PlanRef };
+type Plan = { pages: PlanPage[]; design: string; libs?: string[]; motion?: string[]; missing?: string[]; output_type?: string; backend_required?: boolean; integrations?: string[]; assumptions?: string[]; reference?: PlanRef };
 /** The AI service is sometimes busy for a minute (free tiers especially). Every call here waits and tries again, up to five times, before giving up. */
 const askRetry: typeof askAI = async (opts) => {
   for (let attempt = 0; ; attempt++) {
@@ -49,6 +50,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const PLAN_SYSTEM = `You are the design director of a small studio. You are shown a reference website (its design facts and, when available, its cover picture) and ONE client's brief. Plan a NEW website for the client that looks and moves like the reference (its layout feel, type, colour logic, spacing, component shapes, animation) but contains only the client's own content. Reply with ONE JSON object and nothing else:
 {"design":"<5 to 8 sentences: the look to build, from what you SEE and the facts: palette roles with hex values (the client's colour is the accent), fonts (Google Fonts), corner radius, spacing, section rhythm, hero style, card style, and the motion system>",
  "libs":["<ids from the LIBRARIES list that the design truly needs, or []>"],
+ "motion":["<ids from the MOTION KIT list that the design truly uses, or []>"],
  "missing":["<short questions for facts the client did not give>"],
  "output_type":"marketing_website | interactive_frontend_prototype | web_application", "backend_required":false, "integrations":["<each thing that needs a backend or outside service and is not configured>"], "assumptions":["<anything you had to assume; none of it goes on the site as fact>"],
  "reference":{"observed_sections":["<section order seen, top to bottom>"],"responsive_behaviour":["<what changes on tablet and phone, or not observed>"],"interactions":["<hover, scroll, menu behaviour seen, or not observed>"],"unavailable_information":["<what you could not see>"]},
@@ -65,13 +67,13 @@ Use relative links and paths. No external scripts. No code comments.`;
 
 const PAGE_BASE = `Write ONE page of the website. Output ONLY one file in the file format, named as given: it contains ONLY the page's content, a sequence of <section> elements for inside <main> (no <html>, <head>, header, footer or script tags). Use ONLY the CSS classes that exist in css/style.css below (add nothing new except through a second file css/<page>.css if the page truly needs extra styles; link nothing yourself). Use the motion attributes and classes the stylesheet defines. Use exactly one h1. Content comes only from the client's brief; invent no facts, names, times, numbers or quotes; leave out what the brief does not give. Use ONLY the picture files listed as assets (with alt text that describes the picture plainly and never claims it shows the client's own place or people unless the brief says so). Every link goes to a page of this site, a tel:, a mailto: or a real address from the brief.`;
 
-const PLAN_FULL = [PLAN_SYSTEM, REFERENCE_ANALYSIS, CONTENT_RESEARCH, DESIGN_SKILLS, CONTENT_MAPPING, MISSING_RULE, OUTPUT_TYPE, PAGE_COUNT, SOURCES, EXISTING_PROJECT].join("\n\n");
+const PLAN_FULL = [PLAN_SYSTEM, REFERENCE_ANALYSIS, CONTENT_RESEARCH, DESIGN_SKILLS, CONTENT_MAPPING, MISSING_RULE, OUTPUT_TYPE, PAGE_COUNT, SOURCES, EXISTING_PROJECT, MOTION_PLAN].join("\n\n");
 const FOUNDATION_TASK = [FOUNDATION_BASE, FUNCTIONAL, ARCHITECTURE, SEO_PERFORMANCE, ANTI_SLOP].join("\n\n");
 const PAGE_TASK = [PAGE_BASE, FUNCTIONAL, IMAGES, SEO_PERFORMANCE].join("\n\n");
 
 async function jsonOf(text: string): Promise<Plan | null> {
   const a = text.indexOf("{"), b = text.lastIndexOf("}"); if (a < 0 || b <= a) return null;
-  try { const j = JSON.parse(text.slice(a, b + 1)) as { design?: string; pages?: PlanPage[]; libs?: string[]; missing?: string[]; output_type?: string; backend_required?: boolean; integrations?: string[]; assumptions?: string[]; reference?: PlanRef }; if (!Array.isArray(j.pages) || !j.pages.length) return null; return { design: String(j.design ?? ""), output_type: j.output_type, backend_required: j.backend_required, integrations: j.integrations, assumptions: j.assumptions, reference: j.reference, pages: j.pages, libs: Array.isArray(j.libs) ? j.libs : [], missing: Array.isArray(j.missing) ? j.missing.filter((q) => typeof q === "string").slice(0, 8) : [] }; } catch { return null; }
+  try { const j = JSON.parse(text.slice(a, b + 1)) as { design?: string; pages?: PlanPage[]; libs?: string[]; motion?: string[]; missing?: string[]; output_type?: string; backend_required?: boolean; integrations?: string[]; assumptions?: string[]; reference?: PlanRef }; if (!Array.isArray(j.pages) || !j.pages.length) return null; return { design: String(j.design ?? ""), output_type: j.output_type, backend_required: j.backend_required, integrations: j.integrations, assumptions: j.assumptions, reference: j.reference, motion: j.motion, pages: j.pages, libs: Array.isArray(j.libs) ? j.libs : [], missing: Array.isArray(j.missing) ? j.missing.filter((q) => typeof q === "string").slice(0, 8) : [] }; } catch { return null; }
 }
 const fallbackPlan = (brief: Brief): Plan => ({ design: "A clean, modern website with a strong hero, generous spacing and a single accent colour.", pages: (brief.pages?.length ? brief.pages : ["Home", "About", "Services", "Contact"]).slice(0, 12).map((n, i) => ({ file: i === 0 ? "index.html" : `${slug(n)}.html`, name: n, title: `${n} | ${brief.name}`.slice(0, 60), description: `${n} at ${brief.name}${brief.address ? `, ${brief.address}` : ""}.`.slice(0, 155), purpose: n, sections: [] })) });
 
@@ -114,7 +116,7 @@ Brand colour (use exactly as the accent): ${brief.color}`;
   try {
     const user = `${SECTION_HINT(siteTypeOf(brief.kind))}
 
-REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.facts || "(no design facts could be read; rely on the picture and the name)"}\n${picNote}\n\nCLIENT BRIEF\n${factText}\n\nPICTURE ASSETS (use only these paths):\n${assetList}\n\nLIBRARIES YOU MAY CHOOSE (each is added to the site as a local file):\n${catalogText()}\n\nReturn the JSON plan now.`;
+REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.facts || "(no design facts could be read; rely on the picture and the name)"}\n${picNote}\n\nCLIENT BRIEF\n${factText}\n\nPICTURE ASSETS (use only these paths):\n${assetList}\n\nLIBRARIES YOU MAY CHOOSE (each is added to the site as a local file):\n${catalogText()}\n\nMOTION KIT YOU MAY CHOOSE ("motion" ids; the chosen modules are written into the site as js/kit.js and css/kit.css):\n${kitCatalog()}\n\nReturn the JSON plan now.`;
     const r = await ask({ system: PLAN_FULL, messages: [{ role: "user", content: user, ...(shots.length ? { images: shots } : {}) }], maxTokens: 9000, timeoutMs: 150_000, tier: "strong", think: true });
     plan = await jsonOf(r.text);
   } catch (e) { notes.push(`The design plan could not be made by the AI (${(e as Error).message.slice(0, 80)}), so a standard plan was used.`); }
@@ -136,9 +138,13 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
   const libText = vend.used.length ? `LIBRARIES ALREADY LOADED before js/main.js (use these globals; keep content visible if one fails to load):\n${vend.used.map((l) => `- ${l.name}: window.${l.global}. ${l.usage}`).join("\n")}\nUse each one for what it is for; write the rest in plain CSS and JavaScript.` : "NO LIBRARIES are loaded: write the motion and interaction in plain CSS and JavaScript.";
   if (vend.used.length) notes.push(`Libraries added from the design research: ${vend.used.map((l) => l.name).join(", ")}.`);
 
+  // 2c) our own motion kit, only the modules the plan chose
+  const kit = buildKit(pickKit(plan.motion));
+  files.push(...kit.files); if (kit.files.length) notes.push(`Motion kit added: ${pickKit(plan.motion).map((m) => m.id).join(", ")}.`);
+
   // 3) foundation
   step("Writing the shared design, header, footer and motion…");
-  const found = await ask({ system: SYS, messages: [{ role: "user", content: `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nPICTURE ASSETS\n${assetList}\n\n${libText}\n\nPAGE FILES THE MENU LINKS TO: ${pages.map((p) => `${p.file} (${p.name})`).join(", ")}\n\n${picNote}\n\n${FOUNDATION_TASK}`, ...(shots.length ? { images: shots.slice(0, 4) } : {}) }], maxTokens: 30000, timeoutMs: 240_000, tier: "strong", think: true });
+  const found = await ask({ system: SYS, messages: [{ role: "user", content: `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nPICTURE ASSETS\n${assetList}\n\n${libText}\n\n${kit.doc}\n\nPAGE FILES THE MENU LINKS TO: ${pages.map((p) => `${p.file} (${p.name})`).join(", ")}\n\n${picNote}\n\n${FOUNDATION_TASK}`, ...(shots.length ? { images: shots.slice(0, 4) } : {}) }], maxTokens: 30000, timeoutMs: 240_000, tier: "strong", think: true });
   const base = parseFiles(found.text); const get = (p: string) => base.find((f) => f.path === p)?.content ?? "";
   const css = get("css/style.css"), js = get("js/main.js"), head = get("_head.html"), header = get("_header.html"), footer = get("_footer.html");
   if (css.length < 400 || header.length < 40) throw new Error("The AI did not return a usable design. Try again.");
@@ -147,7 +153,7 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
   // 4) pages, three at a time
   const written = new Map<string, { html: string; css: string }>(); let done = 0;
   const writePage = async (p: PlanPage) => {
-    const user = `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nTHIS PAGE: ${p.file} (${p.name}). Purpose: ${p.purpose}. Sections to write:\n${p.sections.map((s) => `- ${s}`).join("\n") || "- choose 3 to 5 sections that fit this page, from the brief"}\n\nPICTURE ASSETS (use only these)\n${assetList}${p.images?.length ? `\nSuggested for this page: ${p.images.join(", ")}` : ""}\n\nTHE SITE'S css/style.css (use these classes):\n${css.length > 36_000 ? css.slice(0, 36_000) + "\n/* … */" : css}\n\nTHE SITE'S HEADER AND FOOTER (for the class names; do not repeat them):\n${header}\n${footer}\n\n${PAGE_TASK}\n\nName the file ${p.file}.`;
+    const user = `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nTHIS PAGE: ${p.file} (${p.name}). Purpose: ${p.purpose}. Sections to write:\n${p.sections.map((s) => `- ${s}`).join("\n") || "- choose 3 to 5 sections that fit this page, from the brief"}\n\nPICTURE ASSETS (use only these)\n${assetList}${p.images?.length ? `\nSuggested for this page: ${p.images.join(", ")}` : ""}\n\nTHE SITE'S css/style.css (use these classes):\n${css.length > 36_000 ? css.slice(0, 36_000) + "\n/* … */" : css}\n\nTHE SITE'S HEADER AND FOOTER (for the class names; do not repeat them):\n${header}\n${footer}\n\n${kit.doc}\n\n${PAGE_TASK}\n\nName the file ${p.file}.`;
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
         const r = await ask({ system: SYS, messages: [{ role: "user", content: user }], maxTokens: 16000, timeoutMs: 200_000 });
@@ -163,7 +169,7 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
 
   // 5) assemble
   step("Assembling and checking…");
-  const vt = vendorTags(vend.files);
+  const vt0 = vendorTags(vend.files); const vt = { head: [vt0.head, kit.head].filter(Boolean).join("\n"), body: [vt0.body, kit.body].filter(Boolean).join("\n") };
   for (const p of pages) {
     const w = written.get(p.file); if (!w) continue;
     const pageCss = w.css ? `css/${p.file.replace(/\.html?$/, "")}.css` : ""; if (pageCss) files.push({ path: pageCss, content: w.css });

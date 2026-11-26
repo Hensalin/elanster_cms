@@ -1,5 +1,6 @@
 import type { DraftFile } from "@/db/schema";
 import { probeSite } from "./sitecheck";
+import { LIBS } from "./techcatalog";
 
 /* The final delivery report, written from the files and the real checks (no AI): what was made, what works, what is missing, where pictures came from, what
    was not done, and how to edit and publish. It states only what the code can see. */
@@ -22,7 +23,8 @@ export function deliveryReport(files: DraftFile[], brief: Brief, notes: string[]
   L.push("", "NEEDS ATTENTION", ...(by("fail").length + by("warn").length ? [...by("fail"), ...by("warn")].map((c) => `- ${c.label}: ${c.detail}`) : ["- nothing found by the checks"]));
   L.push("", "MISSING INFORMATION FROM THE CLIENT", ...(questions.length ? questions.map((q) => `- ${q}`) : ["- none reported"]));
   L.push("", "PICTURES", `- ${credits ? credits.content.replace(/\r?\n+/g, " ").slice(0, 300) : "no online pictures were used"}`);
-  L.push("", "LIBRARIES", `- ${libs.length ? libs.join(", ") + " (local files; licences are MIT-style or similar)" : "none (plain HTML, CSS and JavaScript)"}`);
+  const usedLibs = LIBS.filter((l) => l.js.some((u) => libs.includes(u.split("/").pop()!)));
+  L.push("", "LIBRARIES AND LICENCES", ...(usedLibs.length ? usedLibs.map((l) => `- ${l.name}: ${l.license}`) : ["- no outside library"]), ...(files.some((f) => f.path === "js/kit.js") ? ["- Motion kit (js/kit.js, css/kit.css): written for this CMS, no outside code"] : []));
   // the final content and function check, before the draft is saved
   if (x.verify?.length) L.push("", "FINAL CHECK (content and function)", ...x.verify.map((v) => `- [${v.status === "ok" ? "pass" : v.status}] ${v.label}${v.status === "ok" ? "" : `: ${v.detail}`}`));
   // tests: only what really ran is reported as run
