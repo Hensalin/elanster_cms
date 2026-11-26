@@ -38,7 +38,7 @@ const mayFetch = (abs: string, origin: string) => { if (abs.startsWith(origin)) 
 const BUDGET_MS = 110_000;   // one copy never runs longer than this: what was fetched by then is kept
 
 type RefItem = { abs: string; raws: Set<string> };
-type Pair = [string, string];
+export type Pair = [string, string];
 type Page = { url: string; html: string; file: string };
 
 const addRef = (map: Map<string, RefItem>, raw: string, base: string) => {
@@ -135,6 +135,21 @@ function rewrite(text: string, pairs: Pair[]): string {
   return out;
 }
 
+/** Links between pages are swapped only where a link stands (href, src, action, content, data-href, and "url"/"@id"/"item" in JSON data), and only when the whole
+    address matches. A plain text swap turned every word "pricing" or "integrations" in the visible text into "pricing.html", and "pricing.html" into "pricing.html.html". */
+export function rewriteLinks(text: string, pairs: Pair[]): string {
+  const map = new Map(pairs.filter(([a, b]) => a && a !== b));
+  if (!map.size) return text;
+  const swap = (v: string) => {
+    const m = /^([^?#]*)([?#].*)?$/.exec(v); if (!m) return v; const base = m[1], rest = m[2] ?? "";
+    const hit = map.get(base) ?? map.get(base.replace(/\/$/, "")) ?? map.get(base.replace(/^\.\//, "")) ?? map.get(base.replace(/^\.\//, "").replace(/\/$/, ""));
+    return hit ? hit + (rest.startsWith("#") ? rest : "") : v;
+  };
+  return text
+    .replace(/(\s(?:href|src|action|data-href|content)\s*=\s*)(["'])([^"'<>]*)\2/gi, (_m, p: string, q: string, v: string) => p + q + swap(v) + q)
+    .replace(/("(?:url|@id|item|href)"\s*:\s*")([^"]*)(")/g, (_m, a: string, v: string, b: string) => a + swap(v) + b);
+}
+
 export async function cloneDemo(ref: Ref): Promise<{ files: DraftFile[]; pages: number; assets: number; url: string }> {
   const startUrl = ref.preview;
   if (!startUrl || !/^https?:\/\//i.test(startUrl)) throw new Error("This reference has no public demo address to copy.");
@@ -197,8 +212,8 @@ export async function cloneDemo(ref: Ref): Promise<{ files: DraftFile[]; pages: 
     const rel = u.pathname.startsWith(dir) ? u.pathname.slice(dir.length) : u.pathname.replace(/^\/+/, "");
     if (rel.length > 1) pagePairs.push([rel, p.file], ["/" + rel, p.file], [rel.replace(/\/$/, ""), p.file]);
   }
-  const pairs = [...cssPairs, ...jsPairs, ...assetPairs, ...pagePairs];
-  for (const p of pages) files.push({ path: p.file, content: rewrite(p.html, pairs) });
+  const pairs = [...cssPairs, ...jsPairs, ...assetPairs];
+  for (const p of pages) files.push({ path: p.file, content: rewriteLinks(rewrite(p.html, pairs), pagePairs) });
   // A stylesheet lives in css/, so its pictures and fonts are named relative to ITS folder ("../images/3.png"), once; a second pass with the site-root names would undo that.
   for (const c of cssFiles) { const here = (p: Pair): Pair => [p[0], relativeFrom(c.path, p[1])]; files.push({ path: c.path, content: rewrite(c.text, [...cssPairs.map(here), ...assetPairs.map(here)]) }); }
   // CSS variable overrides from the copied site can point at its old host; drop the address, keep the declaration harmless.

@@ -53,6 +53,15 @@ const neutral = (s: string) => s
   .replace(/- Name each picture slot's subject[^\n]*/g, "- Name each picture slot's subject before placing it (what it shows, from the client's real world) and put it in a data-subject attribute and the file name (hero-storefront.jpg). Show a place, room, team or person only as a slot for the client's own photograph; never imply a famous landmark or a stranger's face belongs to this client.")
   .replace(/\bchurches\b/gi, "businesses").replace(/\bchurch's\b/gi, "client's").replace(/\bChurch\b/g, "Client").replace(/\bchurch\b/gi, "client");
 
+/** Any prompt text written for churches, made fit for the client's kind of business with the same swaps the master prompt gets. A church gets it unchanged. */
+export function forKind(text: string, kind: string | undefined): string {
+  const t = siteTypeOf(kind); if (t.id === "church") return text;
+  let s = text; for (const [a, b] of SWAPS) s = s.split(a).join(b);
+  return neutral(s).replace(/@@SCHEMA@@/g, SCHEMA[t.id] ?? SCHEMA.business);
+}
+/** The pain-point skill for this kind of client (the church one speaks of visitors walking in). */
+export const painFor = (kind: string | undefined, church: string) => (siteTypeOf(kind).id === "church" ? church : genericPain);
+
 export function skillsFor(kind: string | undefined): string {
   const t = siteTypeOf(kind);
   if (t.id === "church") return SKILLS_SYSTEM;

@@ -11,6 +11,8 @@ import { addMotion, brandSwap, relinkDead, removeInventedStats, tidyMenu } from 
 import { bindContacts } from "./contactbind";
 import { enforceBrand } from "./brand";
 import { findStockPhotos } from "./stockphotos";
+import { photoQueries, siteTypeOf } from "./prompts";
+import { forKind, painFor } from "./universal";
 import { deletePage, duplicatePage, homePath, listPages, relabelMenu, reorderPages, setMenu, setStatus, slugFrom, slugOf, updatePage } from "./pagemanager";
 
 /* "Copy the whole website, then make it mine": a reference's demo has been copied into a draft (refclone.ts); this swaps its content for the client's.
@@ -42,6 +44,28 @@ ${PAIN_POINTS}
 ${ANTI_SLOP}
 ${SEO_PERF}
 ${TYPOGRAPHY}`;
+
+/* The rules above were written for churches. A church gets them exactly; any other client gets the same rules for its own kind of business
+   (the church lines swapped, the remaining church words made neutral, the generic pain-point skill). */
+const isChurch = (kind: string | undefined) => siteTypeOf(kind).id === "church";
+const what = (kind: string | undefined) => (kind ?? "").replace(/\s+/g, " ").trim().slice(0, 60) || "business";
+export function rewriteSystem(kind: string | undefined, base = SYSTEM): string {
+  if (isChurch(kind)) return base;
+  const t = siteTypeOf(kind);
+  const s = base
+    .replace("one specific church", `one specific client (${what(kind)})`)
+    .replace(/- Think like a church communications writer before you write: who they are and how they sound, what a first-time visitor worries about,/, `- Think like a communications writer for a ${what(kind)} before you write: who they are and how they sound, what a first-time customer worries about,`)
+    .replace(/- Place content the way a church site needs it:[^\n]*/, `- Place content the way a ${t.id} site needs it: the client's name, what they offer and one hard fact from the brief (a price, a time or a place) with one main action first. Sections this kind of site usually has: ${t.sections}. Use a section only where the brief gives its facts. Contact details easy to find; people only if named.`)
+    .replace("Service times, the address and the phone are written exactly the same", "Opening hours, prices, the address and the phone are written exactly the same")
+    .replace(PAIN_POINTS, painFor(kind, PAIN_POINTS));
+  return forKind(s, kind);
+}
+export function attrSystem(kind: string | undefined): string {
+  if (isChurch(kind)) return ATTR_SYSTEM;
+  return ATTR_SYSTEM.replace("for ONE specific church", `for ONE specific client (${what(kind)})`).replace("own building, people or pastor", "own premises, people, staff or customers");
+}
+/** What the progress line calls the client ("your church", "your project management tool"). */
+export const yourKind = (kind: string | undefined) => (isChurch(kind) ? "your church" : `your ${what(kind).replace(/\b(saas|website|site)\b/gi, "").replace(/\s+/g, " ").trim().toLowerCase() || "site"}`);
 
 const clean = (s: string) => s.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
 function parseJson(text: string): Record<string, string> {
@@ -156,7 +180,7 @@ export async function rewriteAttributes(files: DraftFile[], brief: Brief, existi
   for (const f of files) { if (f.b64 || !/\.html?$/i.test(f.path)) continue; for (const m of f.content.matchAll(RE)) { const k = `${m[2].toLowerCase()}|${m[4]}`; if (!skip(m[4]) && !seen.has(k)) seen.set(k, { id: String(++n), attr: m[2].toLowerCase(), text: m[4] }); } for (const m of f.content.matchAll(VAL)) { const k = `value|${m[2]}`; if (!skip(m[2]) && !seen.has(k)) seen.set(k, { id: String(++n), attr: "value", text: m[2] }); } }
   const items = [...seen.values()].slice(0, 160); if (!items.length) return { files, changed: 0 };
   const user = `CLIENT BRIEF\n${facts(brief, existing)}\n\nTEXTS (id, kind, text):\n${items.map((x) => JSON.stringify({ id: x.id, kind: x.attr, text: x.text })).join("\n")}\n\nReturn the JSON object now.`;
-  const r = await askAI({ system: ATTR_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 8000, timeoutMs: 120_000, tier: "small" }); const got = parseJson(r.text);
+  const r = await askAI({ system: attrSystem(brief.kind), messages: [{ role: "user", content: user }], maxTokens: 8000, timeoutMs: 120_000, tier: "small" }); const got = parseJson(r.text);
   const map = new Map(items.filter((x) => got[x.id] && got[x.id].length <= 200 && got[x.id] !== x.text).map((x) => [`${x.attr}|${x.text}`, got[x.id].replace(/"/g, "&quot;").replace(/</g, "&lt;")] as const)); let changed = 0;
   const out = files.map((f) => { if (f.b64 || !/\.html?$/i.test(f.path)) return f; const html = f.content.replace(RE, (m, sp: string, a: string, eq: string, v: string) => { const t = map.get(`${a.toLowerCase()}|${v}`); if (!t) return m; changed++; return `${sp}${a}${eq}"${t}"`; }).replace(VAL, (m, pre: string, v: string) => { const t = map.get(`value|${v}`); if (!t) return m; changed++; return `${pre}"${t}"`; }); return html === f.content ? f : { ...f, content: html }; });
   return { files: out, changed };
@@ -172,7 +196,7 @@ export async function rewriteTexts(files: DraftFile[], brief: Brief, o: { existi
     out.batches++;
     const user = `CLIENT BRIEF\n${factText}\n\nTEXTS TO ${o.mode === "check" ? "CHECK" : "REWRITE"} (key, page, role, current text):\n${part.map((x) => JSON.stringify({ k: x.key, page: x.page, role: x.tag, text: x.text })).join("\n")}\n\nReturn the JSON object now.`;
     let got: Record<string, string> = {};
-    try { const r = await askAI({ system: o.mode === "check" ? CHECK_SYSTEM : SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 12000, timeoutMs: 150_000 }); got = parseJson(r.text); }
+    try { const r = await askAI({ system: rewriteSystem(brief.kind, o.mode === "check" ? CHECK_SYSTEM : SYSTEM), messages: [{ role: "user", content: user }], maxTokens: 12000, timeoutMs: 150_000 }); got = parseJson(r.text); }
     catch (e) { if (depth >= 2) { out.notes.push(`Part of the texts could not be rewritten (${(e as Error).message.slice(0, 80)}).`); return; } }
     const keys = new Set(part.map((x) => x.key)); let hit = 0;
     for (const [k, v] of Object.entries(got)) if (keys.has(k) && v && v.length <= 900) { values[k] = v; hit++; }
@@ -212,7 +236,7 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
   { const d = relinkDead(cur); cur = d.files; if (d.changed) report.notes.push(`${d.changed} link(s) to pages this site does not have now go to the home page.`); }
 
   // 1) text
-  o.onStep?.("Rewriting every text for your church (the longest step, 2 to 5 minutes)…");
+  o.onStep?.(`Rewriting every text for ${yourKind(brief.kind)} (the longest step, 2 to 5 minutes)…`);
   { const t = await rewriteTexts(cur, brief, { existing: o.existing, ai: o.ai }); cur = t.files; report.texts = t.texts; report.changedTexts = t.changed; report.batches = t.batches; report.notes.push(...t.notes); }
   if (o.ai !== false) { try { const a = await rewriteAttributes(cur, brief, o.existing ?? ""); cur = a.files; if (a.changed) report.notes.push(`${a.changed} picture description(s), tooltip(s), form placeholder(s) and button label(s) were rewritten too.`); } catch { /* the texts above stand */ } }
   if (o.ai !== false) { try { const v = await varyRepeats(cur, brief, o.existing ?? ""); cur = v.files; if (v.varied) report.notes.push(`${v.varied} repeated sentence(s) on cards and lists were rewritten so each item says something different.`); } catch { /* the first rewrite stands */ } }
@@ -233,8 +257,8 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
   // Where the client has too few photos of their own, free online photos (CC0) that fit what they do take the biggest places; every other picture stays as copied.
   let stock: { path: string; content: string; credit: string }[] = [];
   if (o.online !== false && rest.length > own.length) {
-    const kind = brief.kind.replace(/\b(website|site|company|business)\b/gi, "").trim().slice(0, 40) || "community";
-    for (const q of [`${kind} interior`, `${kind} congregation`, `${kind} community gathering`, `${kind} children`, `${kind} prayer`, `${kind} volunteers`]) { try { stock.push(...await findStockPhotos(q, 3)); } catch { /* the search is a nice-to-have */ } if (stock.length >= Math.min(14, rest.length - own.length)) break; }
+    // the searches fit the client's kind of business; a software product gets none (a stock photo of strangers would pose as its team or customers)
+    for (const q of photoQueries(brief.kind)) { try { stock.push(...await findStockPhotos(q, 3)); } catch { /* the search is a nice-to-have */ } if (stock.length >= Math.min(14, rest.length - own.length)) break; }
     stock = stock.filter((p, i, a) => a.findIndex((x) => x.content === p.content) === i);
   }
   const pool: Upload[] = [...own, ...stock.map((p, i): Upload => ({ name: `online-${i + 1}`, type: /\.png$/i.test(p.path) ? "image/png" : /\.webp$/i.test(p.path) ? "image/webp" : "image/jpeg", b64: p.content }))];
@@ -246,7 +270,7 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
     if (i < pool.length) { const p = pool[i]; const r = replaceImage(cur, s.path, { name: p.name, type: p.type, b64: p.b64 }); if (r.ok) { cur = r.files; report.pictures++; } }
     // no photo of the client's own for this place: the copied picture stays, so the site is complete and looks like the reference
   }
-  if (stock.length) { cur = [...cur, { path: "images/CREDITS.txt", content: Buffer.from(`Free online photos used on this site (CC0 / public domain, no attribution required):\nChosen with the church-safe photo filter (v2).\n\n${stock.map((p) => p.credit).join("\n")}\n`).toString("base64"), b64: true }]; report.notes.push("Some pictures are free online photos that fit your kind of site. They are not photos of your own place or people, so replace them when you have your own."); }
+  if (stock.length) { cur = [...cur, { path: "images/CREDITS.txt", content: Buffer.from(`Free online photos used on this site (CC0 / public domain, no attribution required):\nChosen with the safe photo filter (v2).\n\n${stock.map((p) => p.credit).join("\n")}\n`).toString("base64"), b64: true }]; report.notes.push("Some pictures are free online photos that fit your kind of site. They are not photos of your own place or people, so replace them when you have your own."); }
   const kept = rest.length - report.pictures + (o.logo && logoSlot ? 1 : 0);
   if (kept > 0) report.notes.push(`${kept} picture(s) are the reference's own images, kept so the site looks complete. Replace them with your own photos before you publish (click a picture, or use Pages > pictures).`);
 
