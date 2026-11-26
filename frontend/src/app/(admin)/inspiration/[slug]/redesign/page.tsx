@@ -91,10 +91,10 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const [logo, setLogo] = useState<Asset | null>(null); const [imgs, setImgs] = useState<Asset[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({}); const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }));
   const [qs, setQs] = useState<Question[] | null>(null); const [qa, setQa] = useState<Record<string, string>>({}); const [qBusy, setQBusy] = useState(false); const [qErr, setQErr] = useState("");
-  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"build" | "clone">("build"); const [demoUrl, setDemoUrl] = useState(""); const [stepText, setStepText] = useState(""); const [oldSite, setOldSite] = useState(""); const [reading, setReading] = useState(false); const [readSummary, setReadSummary] = useState("");
+  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"fresh" | "clone">("fresh"); const [demoUrl, setDemoUrl] = useState(""); const [stepText, setStepText] = useState(""); const [oldSite, setOldSite] = useState(""); const [reading, setReading] = useState(false); const [readSummary, setReadSummary] = useState("");
   const [restored, setRestored] = useState(false);
   const loadedFrom = useRef<string | null>(null);
-  useEffect(() => { api(`/api/v1/admin/inspiration/${slug}`).then((r: Ref) => { setRef(r); if (r.preview) setHow("clone"); }).catch((e) => toast(e.message, true)); }, [slug]); // eslint-disable-line
+  useEffect(() => { api(`/api/v1/admin/inspiration/${slug}`).then((r: Ref) => { setRef(r); }).catch((e) => toast(e.message, true)); }, [slug]); // eslint-disable-line
   // Restore once per slug, before the first autosave would otherwise overwrite it with the blank starting state.
   useEffect(() => {
     if (loadedFrom.current === slug) return; loadedFrom.current = slug;
@@ -129,7 +129,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const create = async () => { if (step !== STEPS.length - 1 || !ok || busy) return; setErr(""); setBusy(true);
     try {
       const qaNotes = (qs ?? []).map((q) => qa[q.key]?.trim()).map((a, i) => a && `${(qs as Question[])[i].question} ${a}`).filter(Boolean).join("\n");
-      const d = await api(`/api/v1/admin/inspiration/${slug}/${how === "build" ? "build" : "clone"}`, { method: "POST", body: { name: f.name.trim(), recolor: f.color !== DEFAULT_F.color, ...(how === "clone" && demoUrl.trim() ? { demoUrl: demoUrl.trim() } : {}),
+      const d = await api(`/api/v1/admin/inspiration/${slug}/${how === "clone" ? "clone" : "fresh"}`, { method: "POST", body: { name: f.name.trim(), recolor: f.color !== DEFAULT_F.color, ...(how === "clone" && demoUrl.trim() ? { demoUrl: demoUrl.trim() } : {}),
         brief: { name: f.name, kind: f.purpose, about: f.about, audience: f.audience, services: f.services, tone: f.tone, mode: f.mode, goals: f.goals,
           color: f.color, pages: f.pages, features: f.features, notes: [qaNotes, f.extra].filter(Boolean).join("\n").slice(0, 1200), pains: (f.pains ?? "").slice(0, 1200), different: (f.different ?? "").slice(0, 600), limits: (f.limits ?? "").slice(0, 400), phone: f.phone, email: f.email, whatsapp: f.whatsapp, address: f.address,
           social: f.social, language: f.language, inspiration: `Reference: ${ref?.name}`, fidelity: f.fidelity || "close", imageStyle: f.imageStyle || "reference" },
@@ -138,7 +138,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
       if (d.job) {   // the copy runs in the background; ask how it is going until it is done
         for (let waited = 0; ; waited += 3) {
           await new Promise((r) => setTimeout(r, 3000));
-          const j = await api(`/api/v1/admin/inspiration/${slug}/clone?job=${d.job}`);
+          const j = await api(`/api/v1/admin/inspiration/${slug}/${how === "clone" ? "clone" : "fresh"}?job=${d.job}`);
           setStepText(j.step ?? "");
           if (j.state === "error") throw new Error(j.error || "The copy failed.");
           if (j.state === "done") { id = j.draftId; break; }
@@ -252,8 +252,13 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
           <small className="mut">Used exactly as given on the website — nothing is invented.</small>
         </>}
 
-        {last && !ref?.preview && <p className="mut" style={{ margin: "14px 0 0", fontSize: 13 }}>This reference has no public demo to copy, so a new website is designed from its look and structure.</p>}
-        {last && !!ref?.preview && <p className="mut" style={{ margin: "14px 0 0", fontSize: 13 }}>The whole website is copied exactly as it looks, then every text and picture is replaced with yours. About 2 to 4 minutes.</p>}
+        {last && <fieldset style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 14, margin: "18px 0 0" }}>
+          <legend style={{ fontSize: 14, fontWeight: 600, padding: "0 6px" }}>How should it be made?</legend>
+          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "6px 0", cursor: "pointer" }}><input type="radio" name="how" checked={how === "fresh"} onChange={() => setHow("fresh")} style={{ marginTop: 4 }} />
+            <span><b>A fresh website in this design, written from my content</b> <span className="mk-badge" style={{ marginLeft: 6 }}>Recommended</span><small className="mut" style={{ display: "block" }}>The AI studies {ref?.name ?? "the reference"} (its look, layout feel and animation) and builds a brand-new site with your pages, your words, your colour and your logo. Works for every reference. About 3 to 8 minutes.</small></span></label>
+          {!!ref?.preview && <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "6px 0", cursor: "pointer" }}><input type="radio" name="how" checked={how === "clone"} onChange={() => setHow("clone")} style={{ marginTop: 4 }} />
+            <span><b>An exact copy of the reference, with my content put in</b><small className="mut" style={{ display: "block" }}>Copies the reference&apos;s own code and pictures, then replaces the words. Only works well on simple sites, and the template&apos;s licence must allow it.</small></span></label>}
+        </fieldset>}
           {how === "clone" && last && /(full_screen_preview|screenfull|preview\/iframe)/i.test(ref?.preview ?? "") && <div className="field"><label htmlFor="r-demo">Live demo address of this template <span className="mut">(needed once)</span></label>
             <input id="r-demo" type="url" inputMode="url" placeholder="https://…" value={demoUrl} onChange={(e) => setDemoUrl(e.target.value)} autoComplete="off" spellCheck={false} />
             <small className="mut" style={{ display: "block", marginTop: 6 }}>ThemeForest hides the real website behind a security check that only a person in a browser can pass, so the CMS cannot read it for you. Three steps, once per template: <b>1.</b> press the button below, <b>2.</b> on that page press the small <b>×</b> (&ldquo;Remove frame&rdquo;) at the top right, <b>3.</b> copy the address of the website that is shown and paste it above. It is remembered for this template.</small>
@@ -263,7 +268,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
         {err && <p className="err-text" role="alert">{err}</p>}
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 20, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
           <button type="button" className="btn" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}><ArrowLeft size={14} /> Back</button>
-          {last ? <button type="button" className="btn dark" disabled={!ok || busy || (how === "clone" && /(full_screen_preview|screenfull|preview\/iframe)/i.test(ref?.preview ?? "") && !/^https:\/\/\S+\.\S+/.test(demoUrl.trim()))} onClick={create}><Sparkles size={15} /> {busy ? (how === "build" ? "Building…" : "Working…") : how === "clone" ? "Copy it and use my content" : "Create my website"}</button>
+          {last ? <button type="button" className="btn dark" disabled={!ok || busy || (how === "clone" && /(full_screen_preview|screenfull|preview\/iframe)/i.test(ref?.preview ?? "") && !/^https:\/\/\S+\.\S+/.test(demoUrl.trim()))} onClick={create}><Sparkles size={15} /> {busy ? (how === "fresh" ? "Building…" : "Working…") : how === "clone" ? "Copy it and use my content" : "Create my website"}</button>
             : <button type="button" className="btn dark" disabled={!stepReady[step]} onClick={next}>Next <ArrowRight size={14} /></button>}
         </div>
       </div>

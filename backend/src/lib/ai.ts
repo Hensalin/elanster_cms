@@ -3,7 +3,9 @@
    Gemini (GEMINI_API_KEY — Google AI Studio has a real free tier) and Anthropic (ANTHROPIC_API_KEY, paid). If both
    keys are set, Gemini is used (it's the free one); set AI_PROVIDER=anthropic to force Anthropic instead. */
 
-export type AIMessage = { role: "user" | "assistant"; content: string };
+export type AIImage = { type: "image/png" | "image/jpeg" | "image/webp"; b64: string };
+/** `images` (user messages only) lets the model SEE pictures, such as a reference website's cover picture. */
+export type AIMessage = { role: "user" | "assistant"; content: string; images?: AIImage[] };
 export type AIResult = { text: string; truncated: boolean };
 
 export const hasAiKey = () => !!(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY);
@@ -29,19 +31,23 @@ function statusError(status: number, service: string): Error {
   return new Error(`The AI service answered ${status}`);
 }
 
-async function askGemini(system: string, messages: AIMessage[], maxTokens: number, timeoutMs: number, key: string): Promise<AIResult> {
+async function askGemini(system: string, messages: AIMessage[], maxTokens: number, timeoutMs: number, key: string, modelName?: string): Promise<AIResult> {
   // gemini-2.0-flash was retired. gemini-3.8-flash is Google's newest and was returning 503 (overloaded) when checked
   // live 2026-11-24; gemini-3.5-flash answered a real test call successfully at the same time, so that's the default.
-  const model = process.env.GEMINI_MODEL || "gemini-3.5-flash";
+  const model = modelName || process.env.GEMINI_MODEL || "gemini-3.5-flash";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-  const contents = messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
+  const contents = messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [...(m.images ?? []).map((i) => ({ inlineData: { mimeType: i.type, data: i.b64 } })), { text: m.content }] }));
   let res: Response;
   try {
     res = await fetch(url, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
       headers: { "x-goog-api-key": key, "content-type": "application/json" },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: maxTokens, temperature: 1 } }) });
   } catch { throw new Error("Could not reach the AI service (or it took too long). Try again."); }
-  if (!res.ok) throw statusError(res.status, "Gemini");
+  if (!res.ok) {
+    // A used-up quota is not "busy": waiting a minute will not help, so say so at once instead of retrying for minutes.
+    if (res.status === 429) { const body = await res.text().catch(() => ""); if (/quota|exceeded your current/i.test(body)) throw new Error("The Gemini free quota is used up for now (it resets daily). Wait, or put a paid GEMINI_API_KEY or an ANTHROPIC_API_KEY in the backend settings."); }
+    throw statusError(res.status, "Gemini");
+  }
   const j = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]; promptFeedback?: { blockReason?: string } };
   if (j.promptFeedback?.blockReason) throw new Error("Gemini declined to answer this request. Try rephrasing it.");
   const c = j.candidates?.[0];
@@ -55,7 +61,7 @@ async function askAnthropic(system: string, messages: AIMessage[], maxTokens: nu
     res = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       // The system prompt is the same on every request (skills.ts), so it is cached: later requests read it at a fraction of the price.
-      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5", max_tokens: maxTokens, system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages }) });
+      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5", max_tokens: maxTokens, system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages: messages.map((m) => (m.images?.length ? { role: m.role, content: [...m.images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.type, data: i.b64 } })), { type: "text", text: m.content }] } : { role: m.role, content: m.content })) }) });
   } catch { throw new Error("Could not reach the AI service (or it took too long). Try again."); }
   if (!res.ok) throw statusError(res.status, "Anthropic");
   const j = (await res.json()) as { content?: { type: string; text?: string }[]; stop_reason?: string };
@@ -79,6 +85,13 @@ export async function askAI(opts: { system: string; messages: AIMessage[]; maxTo
     : askAnthropic(opts.system, opts.messages, opts.maxTokens, timeoutMs, process.env.ANTHROPIC_API_KEY!);
   for (let attempt = 0; ; attempt++) {
     try { return await call(); }
-    catch (e) { if (!(e instanceof BusyError) || attempt >= BACKOFF_MS.length) throw e; await sleep(BACKOFF_MS[attempt]); }
+    catch (e) {
+      if (!(e instanceof BusyError) || attempt >= BACKOFF_MS.length) {
+        // The main model stays overloaded: try a second Gemini model once (GEMINI_FALLBACK_MODEL) before giving up, so a busy hour does not stop a long job.
+        if (e instanceof BusyError && p === "gemini") { try { return await askGemini(opts.system, opts.messages, opts.maxTokens, timeoutMs, process.env.GEMINI_API_KEY!, process.env.GEMINI_FALLBACK_MODEL || "gemini-3.8-flash"); } catch { /* the first error is the one to report */ } }
+        throw e;
+      }
+      await sleep(BACKOFF_MS[attempt]);
+    }
   }
 }
