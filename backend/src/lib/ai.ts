@@ -11,19 +11,19 @@ export type AIMessage = { role: "user" | "assistant"; content: string; images?: 
 export type AIResult = { text: string; truncated: boolean };
 export type AITier = "main" | "small";
 
-type Prov = "gemini" | "anthropic" | "compat";
+export type Prov = "gemini" | "anthropic" | "compat";
 const has: Record<Prov, () => boolean> = { anthropic: () => !!process.env.ANTHROPIC_API_KEY, gemini: () => !!process.env.GEMINI_API_KEY, compat: () => !!(process.env.OPENAI_COMPAT_API_KEY && process.env.OPENAI_COMPAT_BASE_URL && process.env.OPENAI_COMPAT_MODEL) };
 export const hasAiKey = () => has.anthropic() || has.gemini() || has.compat();
 /** Providers that have a key, in the order they are tried: the forced one (AI_PROVIDER) first, then Anthropic, Gemini, and the OpenAI-compatible one (OpenRouter, Groq, Cerebras...). */
-const chain = (): Prov[] => {
+export const chain = (): Prov[] => {
   const forced = process.env.AI_PROVIDER?.toLowerCase() as Prov | undefined;
   const base: Prov[] = ["anthropic", "gemini", "compat"];
   return [...(forced && base.includes(forced) ? [forced] : []), ...base].filter((p, i, a) => a.indexOf(p) === i && has[p]());
 };
-const anthropicModel = (tier: AITier) => tier === "small"
+export const anthropicModel = (tier: AITier) => tier === "small"
   ? (process.env.ANTHROPIC_SMALL_MODEL || process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5")
   : (process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5");
-const geminiModel = (tier: AITier) => tier === "small"
+export const geminiModel = (tier: AITier) => tier === "small"
   ? (process.env.GEMINI_SMALL_MODEL || process.env.GEMINI_MODEL || "gemini-3.5-flash")
   : (process.env.GEMINI_MODEL || "gemini-3.5-flash");
 

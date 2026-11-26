@@ -38,3 +38,7 @@ Code in `backend/src/lib/prompts.ts` (text in `docs/separate-prompts.md`), `repo
 | Visual comparison with the reference | not built | Missing |
 | Final delivery report | `deliveryReport()` returned by the fresh-build job | Code |
 | Not church-only | `siteTypeOf()` picks sections by business type (church, SaaS, agency, shop, portfolio, healthcare, restaurant, general) | Code. The master skills text still uses church examples. |
+
+## Added: the agent that works with tools (third review)
+`backend/src/lib/agent.ts` (tool-call loop for Anthropic and Gemini), `agentrefine.ts` (the tools and the rules), wired into the fresh build after the fix loop.
+The agent can list and read files, write a file (rejected if it breaks the site's rules), run the full check, take a real screenshot at 390, 768 or 1440 px, and look at the reference's cover picture. It repeats until the checks pass or its steps run out, and its work is kept only if the checks improve. It needs Gemini or Anthropic (a free OpenAI-style model is skipped), and screenshots need Chrome or Edge on the machine. Tested with a scripted AI only; not yet run against a real model.

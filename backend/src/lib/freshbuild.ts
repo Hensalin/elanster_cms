@@ -13,6 +13,7 @@ import { enforceBrand } from "./brand";
 import { bindContacts } from "./contactbind";
 import { probeSite } from "./sitecheck";
 import { fixLoop } from "./fixloop";
+import { agentEnabled, agentRefine } from "./agentrefine";
 import { deliveryReport } from "./report";
 import { ANTI_SLOP, ARCHITECTURE, CONTENT_MAPPING, CONTENT_RESEARCH, DESIGN_SKILLS, FUNCTIONAL, IMAGES, MISSING_RULE, REFERENCE_ANALYSIS, SECTION_HINT, SEO_PERFORMANCE, siteTypeOf } from "./prompts";
 import type { Ref } from "./framerrefs";
@@ -157,6 +158,8 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
   let out = relinkDead(files).files;
   // the checks' findings (design, motion, phone, contrast) go back to the AI once or twice; a pass is kept only if the checks improve
   { o.onStep?.("Checking the design and fixing what is off"); const fx = await fixLoop(out, brief, { onStep: o.onStep }); out = fx.files; notes.push(...fx.notes); }
+  // an agent with tools looks at the site (files, checks, screenshots, the reference) and fixes what a person would see; kept only if the checks improve
+  if (agentEnabled()) { o.onStep?.("A reviewer is looking at the site and fixing what is off"); const ag = await agentRefine(out, brief, { refName: ref.name, facts: intel.facts, cover: intel.cover, onStep: o.onStep }); out = ag.files; notes.push(...ag.notes); }
   // the client's colour is the accent, even when the AI chose a different main colour
   if (/^#[0-9a-f]{6}$/i.test(brief.color ?? "")) { const b = enforceBrand(out, brief.color); out = b.files; notes.push(...b.notes); }
   // a picture a page names that is not one of the assets is pointed at an asset that fits, never left broken
