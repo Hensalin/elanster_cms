@@ -14,7 +14,7 @@ const MAX_CHARS = 140_000;
 const score = (cs: Check[]) => cs.reduce((n, c) => n + (c.status === "fail" ? 3 : c.status === "warn" ? 1 : 0), 0);
 const isVendor = (p: string) => /^(js|css)\/vendor\//.test(p);
 
-export async function fixLoop(files: DraftFile[], brief: Brief, o: { rounds?: number; onStep?: (s: string) => void } = {}): Promise<{ files: DraftFile[]; notes: string[] }> {
+export async function fixLoop(files: DraftFile[], brief: Brief, o: { rounds?: number; system?: string; onStep?: (s: string) => void } = {}): Promise<{ files: DraftFile[]; notes: string[] }> {
   const notes: string[] = []; let cur = files; let checks = probeSite(cur, brief);
   for (let round = 1; round <= (o.rounds ?? 2); round++) {
     const bad = checks.filter((c) => c.status !== "ok" && FIXABLE.test(c.id));
@@ -26,7 +26,7 @@ export async function fixLoop(files: DraftFile[], brief: Brief, o: { rounds?: nu
     for (const f of text.filter((f) => /\.html?$/i.test(f.path))) { if (size + f.content.length > MAX_CHARS) continue; send.push(f); size += f.content.length; }
     const user = `The site below was checked. These problems were found:\n${bad.map((c) => `- [${c.id}] ${c.label}: ${c.detail}`).join("\n")}\n\nFix exactly these problems and nothing else. Keep every working feature, the content, the menu, the links, the brand colour and the layout of anything that is not named above. For the AI-look problems, change the design (solid colours, no glows, varied section layouts, plain icons); do not just rename classes. Return ONLY the files you changed, complete, in the same === FILE: path === format.\n\n${TESTING}\n\n${ANTI_SLOP}\n\n${serialize(send.map((f) => ({ path: f.path, content: f.content })))}`;
     let got: { path: string; content: string }[];
-    try { got = parseFiles((await askAI({ system: MASTER_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 30000, timeoutMs: 240_000 })).text); }
+    try { got = parseFiles((await askAI({ system: o.system ?? MASTER_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 30000, timeoutMs: 240_000 })).text); }
     catch (e) { notes.push(`The fix pass could not run: ${e instanceof Error ? e.message : "AI error"}`); break; }
     const changed = got.filter((g) => send.some((f) => f.path === g.path) && g.content.trim() && g.content !== send.find((f) => f.path === g.path)!.content);
     if (!changed.length) break;

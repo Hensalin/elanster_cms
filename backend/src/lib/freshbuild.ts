@@ -3,7 +3,7 @@ import type { DraftFile } from "@/db/schema";
 import { askAI } from "./ai";
 import type { briefSchema } from "./aibrief";
 import { checkFiles, parseFiles } from "./aisite";
-import { MASTER_SYSTEM } from "./masterprompt";
+import { skillsFor } from "./universal";
 import { facts } from "./clonerewrite";
 import { refIntel } from "./refintel";
 import { findStockPhotos } from "./stockphotos";
@@ -67,11 +67,12 @@ async function jsonOf(text: string): Promise<Plan | null> {
   const a = text.indexOf("{"), b = text.lastIndexOf("}"); if (a < 0 || b <= a) return null;
   try { const j = JSON.parse(text.slice(a, b + 1)) as { design?: string; pages?: PlanPage[]; libs?: string[]; missing?: string[] }; if (!Array.isArray(j.pages) || !j.pages.length) return null; return { design: String(j.design ?? ""), pages: j.pages, libs: Array.isArray(j.libs) ? j.libs : [], missing: Array.isArray(j.missing) ? j.missing.filter((q) => typeof q === "string").slice(0, 8) : [] }; } catch { return null; }
 }
-const fallbackPlan = (brief: Brief): Plan => ({ design: "A clean, modern church website with a strong hero, generous spacing and a single accent colour.", pages: (brief.pages?.length ? brief.pages : ["Home", "About", "Services", "Contact"]).slice(0, 12).map((n, i) => ({ file: i === 0 ? "index.html" : `${slug(n)}.html`, name: n, title: `${n} | ${brief.name}`.slice(0, 60), description: `${n} at ${brief.name}${brief.address ? `, ${brief.address}` : ""}.`.slice(0, 155), purpose: n, sections: [] })) });
+const fallbackPlan = (brief: Brief): Plan => ({ design: "A clean, modern website with a strong hero, generous spacing and a single accent colour.", pages: (brief.pages?.length ? brief.pages : ["Home", "About", "Services", "Contact"]).slice(0, 12).map((n, i) => ({ file: i === 0 ? "index.html" : `${slug(n)}.html`, name: n, title: `${n} | ${brief.name}`.slice(0, 60), description: `${n} at ${brief.name}${brief.address ? `, ${brief.address}` : ""}.`.slice(0, 155), purpose: n, sections: [] })) });
 
 export type FreshResult = { files: DraftFile[]; notes: string[]; plan: Plan; report: string };
 export async function freshBuild(ref: Ref, brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; onStep?: (s: string) => void } = {}): Promise<FreshResult> {
   const step = o.onStep ?? (() => {}); const notes: string[] = []; const files: DraftFile[] = []; const assets: Asset[] = [];
+  const SYS = skillsFor(brief.kind);   // the master prompt for this kind of client (a church keeps it unchanged)
   const factText = `${facts(brief, o.existing ?? "")}
 Brand colour (use exactly as the accent): ${brief.color}`;
 
@@ -120,7 +121,7 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
 
   // 3) foundation
   step("Writing the shared design, header, footer and motion…");
-  const found = await askRetry({ system: MASTER_SYSTEM, messages: [{ role: "user", content: `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nPICTURE ASSETS\n${assetList}\n\n${libText}\n\nPAGE FILES THE MENU LINKS TO: ${pages.map((p) => `${p.file} (${p.name})`).join(", ")}\n\n${FOUNDATION_TASK}` }], maxTokens: 30000, timeoutMs: 240_000 });
+  const found = await askRetry({ system: SYS, messages: [{ role: "user", content: `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nPICTURE ASSETS\n${assetList}\n\n${libText}\n\nPAGE FILES THE MENU LINKS TO: ${pages.map((p) => `${p.file} (${p.name})`).join(", ")}\n\n${FOUNDATION_TASK}` }], maxTokens: 30000, timeoutMs: 240_000 });
   const base = parseFiles(found.text); const get = (p: string) => base.find((f) => f.path === p)?.content ?? "";
   const css = get("css/style.css"), js = get("js/main.js"), head = get("_head.html"), header = get("_header.html"), footer = get("_footer.html");
   if (css.length < 400 || header.length < 40) throw new Error("The AI did not return a usable design. Try again.");
@@ -132,7 +133,7 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
     const user = `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nTHIS PAGE: ${p.file} (${p.name}). Purpose: ${p.purpose}. Sections to write:\n${p.sections.map((s) => `- ${s}`).join("\n") || "- choose 3 to 5 sections that fit this page, from the brief"}\n\nPICTURE ASSETS (use only these)\n${assetList}${p.images?.length ? `\nSuggested for this page: ${p.images.join(", ")}` : ""}\n\nTHE SITE'S css/style.css (use these classes):\n${css.length > 36_000 ? css.slice(0, 36_000) + "\n/* … */" : css}\n\nTHE SITE'S HEADER AND FOOTER (for the class names; do not repeat them):\n${header}\n${footer}\n\n${PAGE_TASK}\n\nName the file ${p.file}.`;
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
-        const r = await askRetry({ system: MASTER_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 16000, timeoutMs: 200_000 });
+        const r = await askRetry({ system: SYS, messages: [{ role: "user", content: user }], maxTokens: 16000, timeoutMs: 200_000 });
         const got = parseFiles(r.text); const page = got.find((f) => f.path === p.file) ?? got.find((f) => /\.html?$/i.test(f.path)); const extra = got.find((f) => /^css\/.+\.css$/i.test(f.path) && f.path !== "css/style.css");
         if (page && page.content.replace(/<[^>]+>/g, "").trim().length > 80) { written.set(p.file, { html: page.content.replace(/<\/?(html|head|body|main)[^>]*>/gi, ""), css: extra?.content ?? "" }); break; }
       } catch (e) { if (attempt >= 3) notes.push(`The page ${p.name} could not be written (${(e as Error).message.slice(0, 60)}). Add it from the Pages tab.`); else await new Promise((r) => setTimeout(r, 15_000 * (attempt + 1))); }   // the AI service is sometimes busy: wait 15, 30, 45 seconds
@@ -157,9 +158,9 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
   if (!ok.ok) throw new Error(`The AI's site could not be used: ${ok.error}`);
   let out = relinkDead(files).files;
   // the checks' findings (design, motion, phone, contrast) go back to the AI once or twice; a pass is kept only if the checks improve
-  { o.onStep?.("Checking the design and fixing what is off"); const fx = await fixLoop(out, brief, { onStep: o.onStep }); out = fx.files; notes.push(...fx.notes); }
+  { o.onStep?.("Checking the design and fixing what is off"); const fx = await fixLoop(out, brief, { onStep: o.onStep, system: SYS }); out = fx.files; notes.push(...fx.notes); }
   // an agent with tools looks at the site (files, checks, screenshots, the reference) and fixes what a person would see; kept only if the checks improve
-  if (agentEnabled()) { o.onStep?.("A reviewer is looking at the site and fixing what is off"); const ag = await agentRefine(out, brief, { refName: ref.name, facts: intel.facts, cover: intel.cover, onStep: o.onStep }); out = ag.files; notes.push(...ag.notes); }
+  if (agentEnabled()) { o.onStep?.("A reviewer is looking at the site and fixing what is off"); const ag = await agentRefine(out, brief, { system: SYS, refName: ref.name, facts: intel.facts, cover: intel.cover, onStep: o.onStep }); out = ag.files; notes.push(...ag.notes); }
   // the client's colour is the accent, even when the AI chose a different main colour
   if (/^#[0-9a-f]{6}$/i.test(brief.color ?? "")) { const b = enforceBrand(out, brief.color); out = b.files; notes.push(...b.notes); }
   // a picture a page names that is not one of the assets is pointed at an asset that fits, never left broken

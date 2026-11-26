@@ -29,7 +29,7 @@ Rules: change only what a problem or a visible difference requires. Never change
 
 export type AgentRefineResult = { files: DraftFile[]; notes: string[] };
 
-export async function agentRefine(files: DraftFile[], brief: Brief, o: { refName: string; facts?: string; cover?: AIImage; render?: boolean; maxSteps?: number; onStep?: (s: string) => void }): Promise<AgentRefineResult> {
+export async function agentRefine(files: DraftFile[], brief: Brief, o: { system?: string; refName: string; facts?: string; cover?: AIImage; render?: boolean; maxSteps?: number; onStep?: (s: string) => void }): Promise<AgentRefineResult> {
   const notes: string[] = []; const state = { files }; const doRender = o.render !== false;
   const text = () => state.files.filter((f) => !f.b64);
   const tools: Tool[] = [
@@ -64,7 +64,7 @@ export async function agentRefine(files: DraftFile[], brief: Brief, o: { refName
   ];
 
   const task = `Refine the website for the client "${brief.name}". Reference to compare with: ${o.refName}. Steps allowed: ${o.maxSteps ?? 14}.\nThe client's brand colour is ${brief.color}.`;
-  const res = await runAgent({ system: `${MASTER_SYSTEM}\n\n${AGENT_RULES}\n\n${TESTING}\n\n${FUNCTIONAL}\n\n${ANTI_SLOP}`, task, tools, maxSteps: o.maxSteps ?? 14, onStep: o.onStep, deadlineMs: 8 * 60_000 });
+  const res = await runAgent({ system: `${o.system ?? MASTER_SYSTEM}\n\n${AGENT_RULES}\n\n${TESTING}\n\n${FUNCTIONAL}\n\n${ANTI_SLOP}`, task, tools, maxSteps: o.maxSteps ?? 14, onStep: o.onStep, deadlineMs: 8 * 60_000 });
   if (res.error) { notes.push(`The refinement agent stopped: ${res.error}`); }
   const wrote = res.calls.filter((c) => c.name === "write_file").length;
   if (!wrote) { notes.push(`Refinement agent ran ${res.calls.length} tool call(s) and changed nothing.${res.text ? ` ${res.text.slice(0, 300)}` : ""}`); return { files, notes }; }
