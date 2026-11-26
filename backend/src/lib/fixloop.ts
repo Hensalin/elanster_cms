@@ -3,6 +3,7 @@ import { askAI } from "./ai";
 import { MASTER_SYSTEM } from "./masterprompt";
 import { checkFiles, parseFiles, serialize } from "./aisite";
 import { probeSite, type Check } from "./sitecheck";
+import { ANTI_SLOP, TESTING } from "./prompts";
 
 /* The fix loop: the checks (sitecheck + designcheck) say what is wrong; this sends only those findings and the files they concern back to the AI, takes the
    corrected files, and keeps them only when the check really got better. At most two rounds, so it never runs away and never makes a site worse. */
@@ -23,7 +24,7 @@ export async function fixLoop(files: DraftFile[], brief: Brief, o: { rounds?: nu
     const text = cur.filter((f) => !f.b64 && !isVendor(f.path));
     const send = text.filter((f) => /\.(css|js)$/i.test(f.path)); let size = send.reduce((n, f) => n + f.content.length, 0);
     for (const f of text.filter((f) => /\.html?$/i.test(f.path))) { if (size + f.content.length > MAX_CHARS) continue; send.push(f); size += f.content.length; }
-    const user = `The site below was checked. These problems were found:\n${bad.map((c) => `- [${c.id}] ${c.label}: ${c.detail}`).join("\n")}\n\nFix exactly these problems and nothing else. Keep every working feature, the content, the menu, the links, the brand colour and the layout of anything that is not named above. For the AI-look problems, change the design (solid colours, no glows, varied section layouts, plain icons); do not just rename classes. Return ONLY the files you changed, complete, in the same === FILE: path === format.\n\n${serialize(send.map((f) => ({ path: f.path, content: f.content })))}`;
+    const user = `The site below was checked. These problems were found:\n${bad.map((c) => `- [${c.id}] ${c.label}: ${c.detail}`).join("\n")}\n\nFix exactly these problems and nothing else. Keep every working feature, the content, the menu, the links, the brand colour and the layout of anything that is not named above. For the AI-look problems, change the design (solid colours, no glows, varied section layouts, plain icons); do not just rename classes. Return ONLY the files you changed, complete, in the same === FILE: path === format.\n\n${TESTING}\n\n${ANTI_SLOP}\n\n${serialize(send.map((f) => ({ path: f.path, content: f.content })))}`;
     let got: { path: string; content: string }[];
     try { got = parseFiles((await askAI({ system: MASTER_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 30000, timeoutMs: 240_000 })).text); }
     catch (e) { notes.push(`The fix pass could not run: ${e instanceof Error ? e.message : "AI error"}`); break; }

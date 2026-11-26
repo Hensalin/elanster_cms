@@ -13,6 +13,8 @@ import { enforceBrand } from "./brand";
 import { bindContacts } from "./contactbind";
 import { probeSite } from "./sitecheck";
 import { fixLoop } from "./fixloop";
+import { deliveryReport } from "./report";
+import { ANTI_SLOP, ARCHITECTURE, CONTENT_MAPPING, CONTENT_RESEARCH, DESIGN_SKILLS, FUNCTIONAL, IMAGES, MISSING_RULE, REFERENCE_ANALYSIS, SECTION_HINT, SEO_PERFORMANCE, siteTypeOf } from "./prompts";
 import type { Ref } from "./framerrefs";
 
 /* A fresh website in a reference's design, written from the client's own content: the way it works when a person looks at a site and builds a new one.
@@ -27,7 +29,7 @@ type Brief = z.infer<typeof briefSchema>;
 type Upload = { name: string; type: "image/png" | "image/jpeg" | "image/webp"; b64: string };
 type Asset = { path: string; about: string };
 export type PlanPage = { file: string; name: string; title: string; description: string; purpose: string; sections: string[]; images?: string[] };
-type Plan = { pages: PlanPage[]; design: string; libs?: string[] };
+type Plan = { pages: PlanPage[]; design: string; libs?: string[]; missing?: string[] };
 /** The AI service is sometimes busy for a minute (free tiers especially). Every call here waits and tries again, up to five times, before giving up. */
 const askRetry: typeof askAI = async (opts) => {
   for (let attempt = 0; ; attempt++) {
@@ -42,26 +44,31 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const PLAN_SYSTEM = `You are the design director of a small studio. You are shown a reference website (its design facts and, when available, its cover picture) and ONE client's brief. Plan a NEW website for the client that looks and moves like the reference (its layout feel, type, colour logic, spacing, component shapes, animation) but contains only the client's own content. Reply with ONE JSON object and nothing else:
 {"design":"<5 to 8 sentences: the look to build, from what you SEE and the facts: palette roles with hex values (the client's colour is the accent), fonts (Google Fonts), corner radius, spacing, section rhythm, hero style, card style, and the motion system>",
  "libs":["<ids from the LIBRARIES list that the design truly needs, or []>"],
+ "missing":["<short questions for facts the client did not give>"],
  "pages":[{"file":"index.html","name":"Home","title":"<page title, 30-60 characters>","description":"<120-155 characters from real facts>","purpose":"<one sentence>","sections":["<role: layout idea: the real content that goes in it, taken from the brief>", "..."],"images":["<asset paths from the list that fit this page>"]}]}
-Rules: build exactly the client's chosen pages in their order, named as the client named them (file names from the page names: about.html, services.html; the home page is index.html). Each page has 3 to 6 sections, each with one idea. Use only facts from the brief; where a fact is missing, plan the section without it or leave it out; invent nothing. The first screen of the home page holds the church name, the town, one hard fact and one main action. Match the reference's section ORDER and rhythm where it fits a church. Choose libraries only for what the reference really does that plain CSS and the built-in script cannot (a carousel, scroll-linked sequences, smooth scrolling): an unnecessary library is a fault. Avoid the generic AI look: no repeated identical card grids, no gradient text, no glowing effects, no floating decorative blobs or icons, no oversized rounded corners and soft shadows everywhere; every section gets its own composition and a clear purpose.`;
+Rules: build exactly the client's chosen pages in their order, named as the client named them (file names from the page names: about.html, services.html; the home page is index.html). Each page has 3 to 6 sections, each with one idea. Use only facts from the brief; where a fact is missing, plan the section without it or leave it out; invent nothing. The first screen of the home page holds the business name, the place, one hard fact and one main action. Match the reference's section ORDER and rhythm where it fits this business. Choose libraries only for what the reference really does that plain CSS and the built-in script cannot (a carousel, scroll-linked sequences, smooth scrolling): an unnecessary library is a fault. Avoid the generic AI look: no repeated identical card grids, no gradient text, no glowing effects, no floating decorative blobs or icons, no oversized rounded corners and soft shadows everywhere; every section gets its own composition and a clear purpose.`;
 
-const FOUNDATION_TASK = `Write the SHARED foundation of the website from the plan. Output ONLY these files, each in the file format:
+const FOUNDATION_BASE = `Write the SHARED foundation of the website from the plan. Output ONLY these files, each in the file format:
 - css/style.css: the complete design system (the client's accent colour is given in the brief as 'Brand colour': use exactly that value as the accent/primary custom property, derive lighter and darker shades from it, and make every piece of text and every icon pass 4.5:1 contrast against the background it sits on, ESPECIALLY the header links both over the hero and once the header turns solid) and all shared and page styles for every section kind in the plan: custom properties for colours, fonts, radii, spacing and motion; layout; header and footer; buttons; cards; forms; the motion system classes (data-reveal variants, hero load sequence, header behaviour, hover states) and the responsive rules for 360, 768, 1024 and 1440 pixels. No comments, no unused CSS.
 - js/main.js: the motion and interaction script (reveals with one IntersectionObserver, header behaviour, mobile menu, counters only for supplied numbers, parallax on the hero picture, reduced-motion respected). Content must stay visible without JavaScript.
 - _head.html: the tags that go inside <head> after the title and description (meta viewport and theme-color, the Google Fonts link with preconnect, the stylesheet link, favicon link to images/logo if a logo asset exists).
-- _header.html: the site header with the logo (the logo asset if there is one, otherwise the church name set in type), and the menu; put the exact text {{NAV}} where the menu list items go; each item will be <li><a href="...">Name</a></li>. Include the mobile menu button.
-- _footer.html: the footer with the church name, address, service times, contact links (tel and mailto) and social links, only from the brief; the same facts as the rest of the site.
+- _header.html: the site header with the logo (the logo asset if there is one, otherwise the business name set in type), and the menu; put the exact text {{NAV}} where the menu list items go; each item will be <li><a href="...">Name</a></li>. Include the mobile menu button.
+- _footer.html: the footer with the business name, address, opening or service times, contact links (tel and mailto) and social links, only from the brief; the same facts as the rest of the site.
 Use relative links and paths. No external scripts. No code comments.`;
 
-const PAGE_TASK = `Write ONE page of the website. Output ONLY one file in the file format, named as given: it contains ONLY the page's content, a sequence of <section> elements for inside <main> (no <html>, <head>, header, footer or script tags). Use ONLY the CSS classes that exist in css/style.css below (add nothing new except through a second file css/<page>.css if the page truly needs extra styles; link nothing yourself). Use the motion attributes and classes the stylesheet defines. Use exactly one h1. Content comes only from the client's brief; invent no facts, names, times, numbers or quotes; leave out what the brief does not give. Use ONLY the picture files listed as assets (with alt text that describes the picture plainly and never claims it shows the client's own place or people unless the brief says so). Every link goes to a page of this site, a tel:, a mailto: or a real address from the brief.`;
+const PAGE_BASE = `Write ONE page of the website. Output ONLY one file in the file format, named as given: it contains ONLY the page's content, a sequence of <section> elements for inside <main> (no <html>, <head>, header, footer or script tags). Use ONLY the CSS classes that exist in css/style.css below (add nothing new except through a second file css/<page>.css if the page truly needs extra styles; link nothing yourself). Use the motion attributes and classes the stylesheet defines. Use exactly one h1. Content comes only from the client's brief; invent no facts, names, times, numbers or quotes; leave out what the brief does not give. Use ONLY the picture files listed as assets (with alt text that describes the picture plainly and never claims it shows the client's own place or people unless the brief says so). Every link goes to a page of this site, a tel:, a mailto: or a real address from the brief.`;
+
+const PLAN_FULL = [PLAN_SYSTEM, REFERENCE_ANALYSIS, CONTENT_RESEARCH, DESIGN_SKILLS, CONTENT_MAPPING, MISSING_RULE].join("\n\n");
+const FOUNDATION_TASK = [FOUNDATION_BASE, FUNCTIONAL, ARCHITECTURE, SEO_PERFORMANCE, ANTI_SLOP].join("\n\n");
+const PAGE_TASK = [PAGE_BASE, FUNCTIONAL, IMAGES, SEO_PERFORMANCE].join("\n\n");
 
 async function jsonOf(text: string): Promise<Plan | null> {
   const a = text.indexOf("{"), b = text.lastIndexOf("}"); if (a < 0 || b <= a) return null;
-  try { const j = JSON.parse(text.slice(a, b + 1)) as { design?: string; pages?: PlanPage[]; libs?: string[] }; if (!Array.isArray(j.pages) || !j.pages.length) return null; return { design: String(j.design ?? ""), pages: j.pages, libs: Array.isArray(j.libs) ? j.libs : [] }; } catch { return null; }
+  try { const j = JSON.parse(text.slice(a, b + 1)) as { design?: string; pages?: PlanPage[]; libs?: string[]; missing?: string[] }; if (!Array.isArray(j.pages) || !j.pages.length) return null; return { design: String(j.design ?? ""), pages: j.pages, libs: Array.isArray(j.libs) ? j.libs : [], missing: Array.isArray(j.missing) ? j.missing.filter((q) => typeof q === "string").slice(0, 8) : [] }; } catch { return null; }
 }
 const fallbackPlan = (brief: Brief): Plan => ({ design: "A clean, modern church website with a strong hero, generous spacing and a single accent colour.", pages: (brief.pages?.length ? brief.pages : ["Home", "About", "Services", "Contact"]).slice(0, 12).map((n, i) => ({ file: i === 0 ? "index.html" : `${slug(n)}.html`, name: n, title: `${n} | ${brief.name}`.slice(0, 60), description: `${n} at ${brief.name}${brief.address ? `, ${brief.address}` : ""}.`.slice(0, 155), purpose: n, sections: [] })) });
 
-export type FreshResult = { files: DraftFile[]; notes: string[]; plan: Plan };
+export type FreshResult = { files: DraftFile[]; notes: string[]; plan: Plan; report: string };
 export async function freshBuild(ref: Ref, brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; onStep?: (s: string) => void } = {}): Promise<FreshResult> {
   const step = o.onStep ?? (() => {}); const notes: string[] = []; const files: DraftFile[] = []; const assets: Asset[] = [];
   const factText = `${facts(brief, o.existing ?? "")}
@@ -90,11 +97,14 @@ Brand colour (use exactly as the accent): ${brief.color}`;
   step("Planning the pages and the design…");
   let plan: Plan | null = null;
   try {
-    const user = `REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.facts || "(no design facts could be read; rely on the picture and the name)"}\n${intel.cover ? "The reference's cover picture is attached: look at its style." : ""}\n\nCLIENT BRIEF\n${factText}\n\nPICTURE ASSETS (use only these paths):\n${assetList}\n\nLIBRARIES YOU MAY CHOOSE (each is added to the site as a local file):\n${catalogText()}\n\nReturn the JSON plan now.`;
-    const r = await askRetry({ system: PLAN_SYSTEM, messages: [{ role: "user", content: user, ...(intel.cover ? { images: [intel.cover] } : {}) }], maxTokens: 9000, timeoutMs: 150_000 });
+    const user = `${SECTION_HINT(siteTypeOf(brief.kind))}
+
+REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.facts || "(no design facts could be read; rely on the picture and the name)"}\n${intel.cover ? "The reference's cover picture is attached: look at its style." : ""}\n\nCLIENT BRIEF\n${factText}\n\nPICTURE ASSETS (use only these paths):\n${assetList}\n\nLIBRARIES YOU MAY CHOOSE (each is added to the site as a local file):\n${catalogText()}\n\nReturn the JSON plan now.`;
+    const r = await askRetry({ system: PLAN_FULL, messages: [{ role: "user", content: user, ...(intel.cover ? { images: [intel.cover] } : {}) }], maxTokens: 9000, timeoutMs: 150_000 });
     plan = await jsonOf(r.text);
   } catch (e) { notes.push(`The design plan could not be made by the AI (${(e as Error).message.slice(0, 80)}), so a standard plan was used.`); }
   if (!plan) { plan = fallbackPlan(brief); if (!notes.some((n) => /design plan/.test(n))) notes.push("The AI's plan could not be read, so a standard plan was used."); }
+  if (plan.missing?.length) notes.push(`Questions for the client (facts the sections need): ${plan.missing.join(" ")}`);
   // the client's pages are the pages, whatever the plan says
   const wanted = (brief.pages?.length ? brief.pages : plan.pages.map((p) => p.name)).slice(0, 12);
   const pages: PlanPage[] = wanted.map((name, i) => { const hit = plan!.pages.find((p) => p.name.toLowerCase() === name.toLowerCase()) ?? plan!.pages[i]; const f = i === 0 ? "index.html" : `${slug(name)}.html`; return { file: f, name, title: (hit?.title || `${name} | ${brief.name}`).slice(0, 70), description: (hit?.description || `${name} at ${brief.name}.`).slice(0, 160), purpose: hit?.purpose ?? name, sections: hit?.sections ?? [], images: hit?.images }; });
@@ -158,5 +168,5 @@ Brand colour (use exactly as the accent): ${brief.color}`;
   const missing = pages.filter((p) => !written.has(p.file)).map((p) => p.name); if (missing.length) notes.push(`These pages could not be written: ${missing.join(", ")}.`);
   // last, the facts a model cannot be trusted with: the brand colour, contrast and the client's contact links
   for (const c of probeSite(out, brief)) if (c.status === "fail" || (c.status === "warn" && ["brand", "contrast", "contacts"].includes(c.id))) notes.push(`${c.label}: ${c.detail}`);
-  return { files: out, notes, plan: { pages, design: plan.design } };
+  return { files: out, notes, plan: { pages, design: plan.design }, report: deliveryReport(out, brief, notes, pages) };
 }

@@ -32,7 +32,7 @@ export const POST = admin<Ctx>(async (req, c, user) => {
     const source = { brief: d.brief, reference: { slug: ref.slug, name: ref.name, creator: ref.creator, url: ref.url, preview: ref.preview }, fresh: { design: r.plan.design, pages: r.plan.pages.map((p) => ({ file: p.file, name: p.name })), notes: r.notes, at: new Date().toISOString() } };
     const [saved] = await db.insert(schema.siteDrafts).values({ name: d.name, kind: "ai", source, files: r.files, createdBy: user.id }).returning({ id: schema.siteDrafts.id });
     await db.insert(schema.activityLogs).values({ userId: user.id, action: "DRAFT_CREATE", entity: "draft", entityId: saved.id, summary: `Fresh website for ${d.brief.name} in the design of ${ref.name}` });
-    return { draftId: saved.id, pages: r.plan.pages.length, notes: r.notes };
+    return { draftId: saved.id, pages: r.plan.pages.length, notes: r.notes, report: r.report };
   });
   return json({ job }, 202);
 }, { superOnly: true });

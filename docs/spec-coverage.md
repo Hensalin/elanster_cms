@@ -19,3 +19,22 @@ Status: **Done**, **Partial**, **Missing**. Checked against the code and tests o
 2. **Compare with the reference:** render the reference and the new site, give both screenshots to the model, list the visual differences, feed them into the fix loop.
 3. **Paste-a-URL reference** (public sites), with the same analysis.
 4. **Image step:** resize and convert pictures, and let the build generate original images where no good photo exists.
+
+## Added: separate prompts and the delivery report (second review)
+Code in `backend/src/lib/prompts.ts` (text in `docs/separate-prompts.md`), `report.ts`, `fixloop.ts`.
+
+| Item from the review | How it is covered | Prompt only, or checked by code? |
+|---|---|---|
+| Reference research (observed vs inferred, structured analysis) | Reference analysis prompt in the plan call | Prompt only. The reference is still read from its page facts and one cover picture. |
+| Content inventory, missing information, targeted questions | Content research prompt; plan returns `missing`; shown as "Questions for the client" and in the report | Prompt, plus code shows the questions |
+| GitHub and library research, licence rules | "Choosing skills" prompt; six pinned libraries in `techcatalog.ts` | Libraries are code. Live GitHub search is not built. |
+| Skill and tool selection | "Choosing skills and resources" prompt | Prompt only |
+| Content-to-design mapping | Mapping prompt; sections without facts removed | Prompt only |
+| Images: subject, honesty, alt text | Images prompt in every page call; alt-text and missing-picture checks | Prompt, plus checks |
+| Functional requirements | Functional prompt in foundation and pages; link, file and empty-link checks | Prompt, plus checks |
+| Browser testing | Rendered check at three widths | Code (needs Chrome or Edge locally) |
+| Structure and code quality | Architecture prompt; file reference check | Prompt, plus check |
+| SEO and performance | SEO prompt; title, description, h1, language checks | Prompt, plus basic checks. No Lighthouse. |
+| Visual comparison with the reference | not built | Missing |
+| Final delivery report | `deliveryReport()` returned by the fresh-build job | Code |
+| Not church-only | `siteTypeOf()` picks sections by business type (church, SaaS, agency, shop, portfolio, healthcare, restaurant, general) | Code. The master skills text still uses church examples. |
