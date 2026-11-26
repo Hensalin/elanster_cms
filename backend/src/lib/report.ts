@@ -7,7 +7,7 @@ import { LIBS } from "./techcatalog";
 
 type Brief = Parameters<typeof probeSite>[1];
 
-export type ReportExtras = { behaviour?: { checks: { status: string; label: string; detail: string }[]; ran: string[] }; verify?: { status: string; label: string; detail: string }[]; render?: { available: boolean; checks: { status: string; label: string; detail: string }[]; ran?: string[]; notRun?: string[] }; backend?: { required: boolean; integrations: string[]; outputType: string } };
+export type ReportExtras = { gaps?: { severity: string; what: string; ref: string; mine: string }[]; behaviour?: { checks: { status: string; label: string; detail: string }[]; ran: string[] }; verify?: { status: string; label: string; detail: string }[]; render?: { available: boolean; checks: { status: string; label: string; detail: string }[]; ran?: string[]; notRun?: string[] }; backend?: { required: boolean; integrations: string[]; outputType: string } };
 
 export function deliveryReport(files: DraftFile[], brief: Brief, notes: string[], pages: { file: string; name: string }[], x: ReportExtras = {}): string {
   const checks = probeSite(files, brief);
@@ -27,6 +27,7 @@ export function deliveryReport(files: DraftFile[], brief: Brief, notes: string[]
   L.push("", "LIBRARIES AND LICENCES", ...(usedLibs.length ? usedLibs.map((l) => `- ${l.name}: ${l.license}`) : ["- no outside library"]), ...(files.some((f) => f.path === "js/kit.js") ? ["- Motion kit (js/kit.js, css/kit.css): written for this CMS, no outside code"] : []));
   // the final content and function check, before the draft is saved
   if (x.verify?.length) L.push("", "FINAL CHECK (content and function)", ...x.verify.map((v) => `- [${v.status === "ok" ? "pass" : v.status}] ${v.label}${v.status === "ok" ? "" : `: ${v.detail}`}`));
+  if (x.gaps) L.push("", "DIFFERENCES FROM THE REFERENCE (measured in a real browser, after the fix step)", ...(x.gaps.length ? x.gaps.map((g) => `- [${g.severity}] ${g.what}. Reference: ${g.ref}. This site: ${g.mine}.`) : ["- no measurable difference"]));
   // tests: only what really ran is reported as run
   const beh = x.behaviour;
   const r = x.render;

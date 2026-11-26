@@ -1,0 +1,40 @@
+{
+  "id": "accrue-flowdesk",
+  "reference": "https://accrue.framer.ai/",
+  "about": "The same FlowDesk test brief, built in the style of the live Accrue site (dark and light bands, mono labels, animated product screens, art behind the hero window). Every fact is test input; the site may use only these.",
+  "brief": {
+    "name": "FlowDesk",
+    "kind": "SaaS project management tool",
+    "about": "FlowDesk is a project management tool for small teams. It brings tasks, timelines and team workload into one workspace, so a team can see what is planned, who is doing it and what is late.",
+    "audience": "Small teams of 5 to 50 people",
+    "goals": [
+      "Book a demo",
+      "Start on the free plan"
+    ],
+    "tone": "Clear",
+    "color": "#2563eb",
+    "mode": "Light",
+    "pages": [
+      "Home",
+      "Pricing",
+      "Contact"
+    ],
+    "services": "Task lists with subtasks, timeline planning, a team workload view and progress reports.",
+    "features": [
+      "Task lists with subtasks",
+      "Timeline planning",
+      "Team workload view",
+      "Progress reports"
+    ],
+    "phone": "+44 20 7946 0958",
+    "email": "hello@flowdesk.test",
+    "address": "14 Mill Street, Leith, Edinburgh",
+    "language": "English",
+    "notes": "Free plan for up to 5 people. Team plan is $12 per user per month, billed monthly. Cancel any time. Data is exported as CSV on request.",
+    "pains": "Teams lose track of who is doing what.\nStatus meetings take time away from work.",
+    "different": "A team can start in an afternoon, with no setup call.",
+    "limits": "FlowDesk is not a time-tracking or invoicing tool.",
+    "fidelity": "close",
+    "imageStyle": "reference"
+  }
+}

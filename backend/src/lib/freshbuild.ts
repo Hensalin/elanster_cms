@@ -8,7 +8,7 @@ import { facts } from "./clonerewrite";
 import { refIntel } from "./refintel";
 import { findStockPhotos } from "./stockphotos";
 import { catalogText, pickLibs, vendorLibs, vendorTags } from "./techcatalog";
-import { buildKit, kitCatalog, pickKit } from "./motionkit";
+import { buildKit, kitCatalog, pickKit, placeKitHead, pruneKit } from "./motionkit";
 import { relinkDead } from "./clonebrand";
 import { enforceBrand } from "./brand";
 import { bindContacts } from "./contactbind";
@@ -16,9 +16,11 @@ import { probeSite } from "./sitecheck";
 import { fixLoop } from "./fixloop";
 import { agentEnabled, agentRefine } from "./agentrefine";
 import { deliveryReport } from "./report";
-import { renderCheck } from "./rendercheck";
+import { renderCheck, withServedSite } from "./rendercheck";
+import { compareScans, gapChecks, gapText, type Gap } from "./refcompare";
 import { finalVerify } from "./finalverify";
 import { safeDataUris } from "./htmlfix";
+import { pickReferenceShots, scanReference } from "./refscan";
 import { behaviourChecks } from "./sitebehaviour";
 import { buildContract, contractText, type Contract } from "./contract";
 import { ANTI_SLOP, ARCHITECTURE, CONTENT_MAPPING, CONTENT_RESEARCH, DESIGN_SKILLS, FUNCTIONAL, IMAGES, EXISTING_PROJECT, MISSING_RULE, OUTPUT_TYPE, PAGE_COUNT, REFERENCE_ANALYSIS, SECTION_HINT, SEO_PERFORMANCE, MOTION_PLAN, SOURCES, photoQueries, siteTypeOf } from "./prompts";
@@ -60,8 +62,8 @@ const PLAN_SYSTEM = `You are the design director of a small studio. You are show
 Rules: build exactly the client's chosen pages in their order, named as the client named them (file names from the page names: about.html, services.html; the home page is index.html). Each page has 3 to 6 sections, each with one idea. Use only facts from the brief; where a fact is missing, plan the section without it or leave it out; invent nothing. The first screen of the home page holds the business name, the place, one hard fact and one main action. Match the reference's section ORDER and rhythm where it fits this business. Choose libraries only for what the reference really does that plain CSS and the built-in script cannot (a carousel, scroll-linked sequences, smooth scrolling): an unnecessary library is a fault. Avoid the generic AI look: no repeated identical card grids, no gradient text, no glowing effects, no floating decorative blobs or icons, no oversized rounded corners and soft shadows everywhere; every section gets its own composition and a clear purpose.`;
 
 const FOUNDATION_BASE = `Write the SHARED foundation of the website from the plan. Output ONLY these files, each in the file format:
-- css/style.css: the complete design system (the client's accent colour is given in the brief as 'Brand colour': use exactly that value as the accent/primary custom property, derive lighter and darker shades from it, and make every piece of text and every icon pass 4.5:1 contrast against the background it sits on, ESPECIALLY the header links both over the hero and once the header turns solid) and all shared and page styles for every section kind in the plan: custom properties for colours, fonts, radii, spacing and motion; layout; header and footer; buttons; cards; forms; the motion system classes (data-reveal variants, hero load sequence, header behaviour, hover states) and the responsive rules for 360, 768, 1024 and 1440 pixels. No comments, no unused CSS.
-- js/main.js: the motion and interaction script (reveals with one IntersectionObserver, header behaviour, mobile menu, counters only for supplied numbers, parallax on the hero picture, reduced-motion respected). Content must stay visible without JavaScript.
+- css/style.css: the complete design system (the client's accent colour is given in the brief as 'Brand colour': use exactly that value as the accent/primary custom property, derive lighter and darker shades from it, and make every piece of text and every icon pass 4.5:1 contrast against the background it sits on, ESPECIALLY the header links both over the hero and once the header turns solid) and all shared and page styles for every section kind in the plan: custom properties for colours, fonts, radii, spacing and motion; layout; header and footer; buttons; cards; forms; hover states, the page's own animation styles (the kit supplies the styles of its own modules) and the responsive rules for 360, 768, 1024 and 1440 pixels. No comments, no unused CSS.
+- js/main.js: the site's own script: the mobile menu button and anything the motion kit (listed below, already loaded) does not do. The kit already provides reveals, the header reaction, tabs, steps, filters, counters, bars, marquee, parallax and the other listed modules: never write those again. Reduced motion is respected. Content must stay visible without JavaScript.
 - _head.html: the tags that go inside <head> after the title and description (meta viewport and theme-color, the Google Fonts link with preconnect, the stylesheet link, a favicon link: rel="icon" href="favicon.svg" type="image/svg+xml" (or images/logo if a logo asset exists)).
 - _header.html: the site header with the logo (the logo asset if there is one, otherwise the business name set in type), and the menu; put the exact text {{NAV}} where the menu list items go; each item will be <li><a href="...">Name</a></li>. Include the mobile menu button.
 - favicon.svg: a small drawn favicon in the client's colours, as a plain SVG file (never a data address in the head).
@@ -112,8 +114,9 @@ Brand colour (use exactly as the accent): ${brief.color}`;
   const refShots: AIImage[] = intel.shots ?? [];
   const screenPics: AIImage[] = (o.screens ?? []).map((s) => ({ type: s.type, b64: s.b64 }));
   const shots: AIImage[] = [...(intel.cover ? [intel.cover] : []), ...refShots, ...screenPics].slice(0, 18);
+  const foundationShots: AIImage[] = [...screenPics.slice(0, 2), ...pickReferenceShots(refShots, intel.shotLabels ?? [], 4)].slice(0, 6);
   const refLabels = (intel.shotLabels ?? []).map((l, i) => `#${(intel.cover ? 1 : 0) + i + 1} ${l}`).join("; ");
-  const picNote = shots.length ? `ATTACHED PICTURES (${shots.length}), in this order: ${intel.cover ? "the reference's cover picture; " : ""}${refShots.length ? `${refShots.length} screenshots of the reference's LIVE site taken by a browser, in this order: ${refLabels}. Where the same view appears three times, something there MOVES: compare the frames to see how (text typing, a line drawing, a graph running, a card sliding) and plan a matching movement; `: ""}${screenPics.length ? `${screenPics.length} screenshot(s) the client supplied of the reference's inner pages or of their own product screens, such as a dashboard. ` : ""}Look at them closely and write down for yourself what you SEE: layout, sections and their order, components, navigation, colours, density, and the product screens drawn inside the page (their layout, tables, charts, chips). Use the measured motion facts to decide what moves. They are references to look at: never pictures for the site and never a source of business facts. Whatever they do not show is "not observed".` : "";
+  const picNote = shots.length ? `ATTACHED PICTURES (${shots.length}), in this order: ${intel.cover ? "the reference's cover picture; " : ""}${refShots.length ? `${refShots.length} screenshots of the reference's LIVE site taken by a browser, in this order: ${refLabels}. Where the same view appears three times, something there MOVES: compare the frames to see how (text typing, a line drawing, a graph running, a card sliding) and plan a matching movement. `: ""}${screenPics.length ? `${screenPics.length} screenshot(s) the client supplied of the reference's inner pages or of their own product screens, such as a dashboard. ` : ""}Look at them closely and write down for yourself what you SEE: layout, sections and their order, components, navigation, colours, density, and the product screens drawn inside the page (their layout, tables, charts, chips). Use the measured motion facts to decide what moves. They are references to look at: never pictures for the site and never a source of business facts. Whatever they do not show is "not observed".` : "";
 
   // 2) plan: no plan, no site. A silent generic fallback is what makes every site look the same, so a failed plan is retried in simpler forms and then reported.
   step("Planning the pages and the design…");
@@ -161,7 +164,7 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
 
   // 3) foundation
   step("Writing the shared design, header, footer and motion…");
-  const found = await ask({ system: SYS, messages: [{ role: "user", content: `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nPICTURE ASSETS\n${assetList}\n\n${libText}\n\n${kit.doc}\n\nPAGE FILES THE MENU LINKS TO: ${pages.map((p) => `${p.file} (${p.name})`).join(", ")}\n\n${picNote}\n\n${FOUNDATION_TASK}`, ...(shots.length ? { images: shots.slice(0, 4) } : {}) }], maxTokens: 30000, timeoutMs: 240_000, tier: "strong", think: true });
+  const found = await ask({ system: SYS, messages: [{ role: "user", content: `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nPICTURE ASSETS\n${assetList}\n\n${libText}\n\n${kit.doc}\n\nPAGE FILES THE MENU LINKS TO: ${pages.map((p) => `${p.file} (${p.name})`).join(", ")}\n\n${picNote}\n\n${FOUNDATION_TASK}`, ...(foundationShots.length ? { images: foundationShots } : {}) }], maxTokens: 30000, timeoutMs: 240_000, tier: "strong", think: true });
   const base = parseFiles(found.text); const get = (p: string) => base.find((f) => f.path === p)?.content ?? "";
   const css = get("css/style.css"), js = get("js/main.js"), head = get("_head.html"), header = get("_header.html"), footer = get("_footer.html");
   if (css.length < 400 || header.length < 40) throw new Error("The AI did not return a usable design. Try again.");
@@ -188,20 +191,29 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
 
   // 5) assemble
   step("Assembling and checking…");
-  const vt0 = vendorTags(vend.files); const vt = { head: [vt0.head, kit.head].filter(Boolean).join("\n"), body: [vt0.body, kit.body].filter(Boolean).join("\n") };
+  const headWithKit = placeKitHead(head, [vendorTags(vend.files).head, kit.head].filter(Boolean).join("\n"));
+  const vt0 = vendorTags(vend.files); const vt = { head: "", body: [vt0.body, kit.body].filter(Boolean).join("\n") };
   for (const p of pages) {
     const w = written.get(p.file); if (!w) continue;
     const pageCss = w.css ? `css/${p.file.replace(/\.html?$/, "")}.css` : ""; if (pageCss) files.push({ path: pageCss, content: w.css });
     const nav = pages.filter((q) => written.has(q.file)).map((q) => `<li><a href="${q.file}"${q.file === p.file ? ' aria-current="page"' : ""}>${esc(q.name)}</a></li>`).join("");
-    const html = `<!doctype html>\n<html lang="${esc((brief.language || "en").slice(0, 2).toLowerCase())}">\n<head>\n<meta charset="utf-8">\n<title>${esc(p.title)}</title>\n<meta name="description" content="${esc(p.description)}">\n${head}${vt.head ? "\n" + vt.head : ""}${pageCss ? `\n<link rel="stylesheet" href="${pageCss}">` : ""}\n</head>\n<body>\n<a class="skip-link" href="#main">Skip to content</a>\n${header.replace("{{NAV}}", nav)}\n<main id="main">\n${w.html}\n</main>\n${footer}\n${vt.body ? vt.body + "\n" : ""}<script src="js/main.js"></script>\n</body>\n</html>\n`;
+    const html = `<!doctype html>\n<html lang="${esc((brief.language || "en").slice(0, 2).toLowerCase())}">\n<head>\n<meta charset="utf-8">\n<title>${esc(p.title)}</title>\n<meta name="description" content="${esc(p.description)}">\n${headWithKit}${pageCss ? `\n<link rel="stylesheet" href="${pageCss}">` : ""}\n</head>\n<body>\n<a class="skip-link" href="#main">Skip to content</a>\n${header.replace("{{NAV}}", nav)}\n<main id="main">\n${w.html}\n</main>\n${footer}\n${vt.body ? vt.body + "\n" : ""}<script src="js/main.js"></script>\n</body>\n</html>\n`;
     files.push({ path: p.file, content: html });
   }
-  { const sd = safeDataUris(files); files.length = 0; files.push(...sd.files); if (sd.fixed) notes.push(`${sd.fixed} inline picture address(es) had raw < or > characters that break page parsers; they were encoded.`); }
+  { const pr = pruneKit(files); const kept = [...pr.files]; files.length = 0; files.push(...kept); if (pr.removed.length) notes.push(`Motion kit modules chosen but not used by any page were not shipped: ${pr.removed.join(", ")}.`); }
+  { const sd = safeDataUris(files); const kept = [...sd.files]; files.length = 0; files.push(...kept); if (sd.fixed) notes.push(`${sd.fixed} inline picture address(es) had raw < or > characters that break page parsers; they were encoded.`); }
   const textFiles = files.filter((f) => !f.b64 && !/^(js|css)\/vendor\//.test(f.path)); const ok = checkFiles(textFiles.map((f) => ({ path: f.path, content: f.content })));
   if (!ok.ok) throw new Error(`The AI's site could not be used: ${ok.error}`);
   let out = relinkDead(files).files;
   // the checks' findings (design, motion, phone, contrast) go back to the AI once or twice; a pass is kept only if the checks improve
-  { o.onStep?.("Checking the design and fixing what is off"); const fx = await fixLoop(out, brief, { onStep: o.onStep, system: SYS }); out = fx.files; notes.push(...fx.notes); }
+  // measure the built site against the reference the same way (a real browser), so the fix step is told the measured differences, not just "make it closer"
+  const measure = async (fs: DraftFile[]): Promise<Gap[]> => {
+    if (!intel.scan) return [];
+    try { const m = await withServedSite(fs, (base, home) => scanReference(`${base}/${home}`, { allowLocal: true, maxShots: 3, stops: 7 })); return m.scan ? compareScans(intel.scan, m.scan, intel.motionRows ?? [], m.motionRows ?? []) : []; } catch { return []; }
+  };
+  let gapsBefore: Gap[] = [];
+  if (intel.scan) { o.onStep?.("Comparing the built site with the reference"); gapsBefore = await measure(out); if (gapsBefore.length) notes.push(`Measured differences from the reference before the fix step:\n${gapText(gapsBefore)}`); }
+  { o.onStep?.("Checking the design and fixing what is off"); const fx = await fixLoop(out, brief, { onStep: o.onStep, system: SYS, extra: gapChecks(gapsBefore) }); out = fx.files; notes.push(...fx.notes); }
   // an agent with tools looks at the site (files, checks, screenshots, the reference) and fixes what a person would see; kept only if the checks improve
   if (agentEnabled()) { o.onStep?.("A reviewer is looking at the site and fixing what is off"); const ag = await agentRefine(out, brief, { system: SYS, refName: ref.name, facts: intel.facts, cover: intel.cover, screens: [...refShots.slice(0, 2), ...screenPics], onStep: o.onStep }); out = ag.files; notes.push(...ag.notes); }
   // the client's colour is the accent, even when the AI chose a different main colour
@@ -228,6 +240,8 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
   let behaviour: Awaited<ReturnType<typeof behaviourChecks>> | undefined;
   try { o.onStep?.("Using the built pages in a browser"); behaviour = await behaviourChecks(out); } catch { behaviour = undefined; }
   for (const c of behaviour?.checks ?? []) if (c.status !== "ok") notes.push(`Built page test: ${c.label}. ${c.detail}`);
+  const gapsAfter: Gap[] | undefined = intel.scan ? await measure(out) : undefined;
+  if (gapsAfter?.length) notes.push(`Measured differences from the reference after the fix step: ${gapsAfter.map((g) => g.what).join("; ")}.`);
   const tr = contract.technical_requirements;
-  return { files: out, notes, plan: { pages, design: plan.design }, report: deliveryReport(out, brief, notes, pages, { render, verify: verdicts, behaviour: behaviour?.available ? { checks: behaviour.checks, ran: behaviour.ran } : undefined, backend: { required: tr.backend_required, integrations: tr.integrations_not_configured, outputType: tr.output_type } }), contract };
+  return { files: out, notes, plan: { pages, design: plan.design }, report: deliveryReport(out, brief, notes, pages, { render, verify: verdicts, gaps: gapsAfter, behaviour: behaviour?.available ? { checks: behaviour.checks, ran: behaviour.ran } : undefined, backend: { required: tr.backend_required, integrations: tr.integrations_not_configured, outputType: tr.output_type } }), contract };
 }

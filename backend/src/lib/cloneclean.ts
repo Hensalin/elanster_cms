@@ -1,6 +1,7 @@
 import { parseDocument } from "htmlparser2";
 import type { AnyNode, Element } from "domhandler";
 import type { DraftFile } from "@/db/schema";
+import { framerStatic, type StaticReport } from "./framerstatic";
 
 /* A copied demo carries things that belong to the creator's marketing, not to the client's website: "Buy template" bars and "New template!" pop-ups, the
    Framer and Webflow badges, cookie and newsletter pop-ups, chat widgets, and tracking scripts that would report the client's visitors to the creator.
@@ -14,9 +15,11 @@ const text = (n: AnyNode): string => (n.type === "text" ? (n as unknown as { dat
 
 const BADGE = /(framer-badge|__framer-badge|template-overlay|template-badge|template-promo|template-popup|w-webflow-badge|webflow-badge|buy-template|buynow|buy-now|envato-|themeforest-|tf-badge)/i;
 const POPUP = /(^|[\s_-])(cookie|cookies|cookie-banner|cookie-consent|consent|gdpr|ccpa|cc-banner|cc-window|onetrust|cookiebot|iubenda|newsletter-popup|exit-intent|promo-popup|welcome-popup|template-popup)([\s_-]|$)/i;
-const BUY = /^\s*(buy( this)?( template| theme| now)?|purchase( template| theme)?|get this (template|theme)|buy on (themeforest|envato))\s*[→>»↗]?\s*$/i;
-const SELLING = /(buy template|new template!?|buy now|get this template|purchase template)/i;
-const TRACK_SRC = /(googletagmanager|google-analytics|gtag\/js|connect\.facebook\.net|hotjar|clarity\.ms|segment\.(com|io)|mixpanel|plausible\.io|fullstory|intercom|crisp\.chat|tawk\.to|drift\.com|hs-scripts|hubspot|onetrust|cookiebot|usercentrics|cookieyes|termly|iubenda|envato|themeforest|framer\.com\/edit|theme-panel|style-switcher|demo-panel|switcher\.js|purchase-panel)/i;
+const BUY = /^\s*(buy( this)?( template| theme| now)?|purchase( template| theme)?|get (this )?(template|theme)|remix( this)?( template)?|use (this )?template|buy on (themeforest|envato))\s*[→>»↗]?\s*$/i;
+/** "Built by X exclusively for Framer", "Made in Webflow": the template maker's credit line, not the client's. */
+const CREDIT = /\b(built|made|designed|created|crafted|template)\b.{0,50}\b(for|with|in|on|by)\s+(framer|webflow)\b|\bmade in (framer|webflow)\b/i;
+const SELLING =/(buy template|new template!?|buy now|get this template|purchase template)/i;
+const TRACK_SRC = /(googletagmanager|google-analytics|gtag\/js|connect\.facebook\.net|hotjar|clarity\.ms|segment\.(com|io)|mixpanel|plausible\.io|fullstory|intercom|crisp\.chat|tawk\.to|drift\.com|hs-scripts|hubspot|onetrust|cookiebot|usercentrics|cookieyes|termly|iubenda|envato|themeforest|framer\.com\/edit|events\.framer\.com|theme-panel|style-switcher|demo-panel|switcher\.js|purchase-panel)/i;
 const TRACK_INLINE = /(gtag\(|dataLayer\s*[=.\[]|fbq\(|_hsq|\bhj\(|clarity\(|Intercom\(|\$crisp|Tawk_API)/;
 
 export const CLEAN_JS = `(function(){var re=/(buy template|new template!?|buy now|get this template|purchase template)/i;
@@ -25,7 +28,15 @@ new MutationObserver(sweep).observe(document.documentElement,{childList:true,sub
 `;
 export const CLEAN_CSS = "/* hides platform badges and template ads that are added while the page runs */\n#__framer-badge-container,.framer-badge,[class*=\"framer-badge\"],.w-webflow-badge,#template-overlay,[class*=\"template-overlay\"],[class*=\"template-badge\"],[class*=\"buy-template\"]{display:none!important}\n";
 
-export type CleanReport = { elements: number; scripts: number; pages: number };
+export type CleanReport = { elements: number; scripts: number; pages: number; framer?: StaticReport };
+
+/** Plain-language notes for the person, when a Framer copy was turned into plain HTML/CSS/JS. */
+export function staticNotes(r: CleanReport): string[] {
+  if (!r.framer) return [];
+  const n = [`The reference is a Framer site. Framer's own script was removed (it would put the reference's texts back over yours), so the copy is plain HTML, CSS and JS. Entrance animations, scrolling strips and the phone menu now run on a small script of our own.`];
+  if (r.framer.lost.length) n.push(`Some content only existed inside Framer's script and could not be copied: ${r.framer.lost.join("; ")}. Add it with Add section, or ask for that part to be rebuilt.`);
+  return n;
+}
 
 /** Removes the creator's marketing, tracking and pop-ups from every page. Page content is never touched. */
 export function cleanClone(files: DraftFile[]): { files: DraftFile[]; report: CleanReport } {
@@ -47,6 +58,7 @@ export function cleanClone(files: DraftFile[]): { files: DraftFile[]; report: Cl
         if (BADGE.test(id) || POPUP.test(id)) drop = true;
         else if ((n.name === "a" || n.name === "button") && BUY.test(flat(text(n)))) drop = true;
         else if (/position\s*:\s*fixed/i.test(n.attribs?.style ?? "") && flat(text(n)).length < 140 && SELLING.test(text(n))) drop = true;
+        else if (CREDIT.test(flat(text(n))) && flat(text(n)).length < 120 && !n.children.some((c) => isEl(c) && CREDIT.test(flat(text(c))))) drop = true;
       }
       if (drop && has) { kill.push({ start: p.startIndex!, end: p.endIndex! + 1, script }); return; }
       n.children.forEach(visit);
@@ -63,5 +75,7 @@ export function cleanClone(files: DraftFile[]): { files: DraftFile[]; report: Cl
   out.push({ path: jsPath, content: CLEAN_JS });
   const css = out.find((f) => !f.b64 && /\.css$/i.test(f.path));
   if (css && !css.content.includes("hides platform badges")) out = out.map((f) => (f === css ? { ...f, content: css.content + (css.content.endsWith("\n") ? "" : "\n") + CLEAN_CSS } : f));
+  // A Framer copy becomes plain HTML/CSS/JS: Framer's own script would put the reference's texts back over the client's.
+  const st = framerStatic(out); if (st.report.pages) { out = st.files; report.framer = st.report; }
   return { files: out, report };
 }

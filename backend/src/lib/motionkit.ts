@@ -12,6 +12,10 @@ export type KitModule = { id: string; use: string; doc: string; js: string; css:
 const BASE_JS = String.raw`var d=document,rm=matchMedia('(prefers-reduced-motion: reduce)').matches,io=function(fn,o){return 'IntersectionObserver' in window?new IntersectionObserver(fn,o):null;},each=function(sel,fn,root){[].slice.call((root||d).querySelectorAll(sel)).forEach(fn);},whenShown=function(el,fn){var seen=false,panel=el.closest?el.closest('[data-step-panel]'):null,o=io(function(es){es.forEach(function(e){if(e.isIntersecting&&!seen){seen=true;fn(el);if(!panel)o.unobserve(el);}});},{threshold:.35});if(o)o.observe(el);else fn(el);if(panel&&'MutationObserver' in window){var was=panel.classList.contains('is-active');new MutationObserver(function(){var now=panel.classList.contains('is-active');if(now&&!was){seen=true;fn(el);}was=now;}).observe(panel,{attributes:true,attributeFilter:['class']});}};`;
 
 export const KIT: KitModule[] = [
+  { id: "stagger", use: "makes every child of a container enter one after another (a list, a grid of cards, the content of a section): the way the reference animates nearly every line and card; needs reveal",
+    doc: `data-stagger="rise|fade|left|right|scale" on a container (a section's content block, a list, a grid): each direct child enters in turn, about 70 ms apart. Put it on EVERY list, grid, card row and content block so the page animates throughout, not only the headings. Optional data-stagger-step="90" (ms).`,
+    js: String.raw`function stagger(){each('[data-stagger]',function(root){var kind=root.getAttribute('data-stagger')||'rise',step=parseInt(root.getAttribute('data-stagger-step'),10)||70,kids=[].slice.call(root.children);kids.forEach(function(k,i){if(!k.hasAttribute('data-reveal')){k.setAttribute('data-reveal',kind);k.setAttribute('data-delay',String(Math.min(i*step,700)));}});});}`,
+    css: "" },
   { id: "reveal", use: "elements that rise, fade or slide in once as they scroll into view",
     doc: `data-reveal="rise|fade|left|right|scale" on any element, optional data-delay="120" (ms) for a stagger. Vary the kinds; do not put the same one on everything.`,
     js: String.raw`function reveal(){var els=[].slice.call(d.querySelectorAll('[data-reveal]'));if(!els.length)return;var o=io(function(es){es.forEach(function(e){if(e.isIntersecting){var t=e.target,dl=t.getAttribute('data-delay');if(dl)t.style.transitionDelay=dl+'ms';t.classList.add('is-in');o.unobserve(t);}});},{threshold:.15,rootMargin:'0px 0px -6% 0px'});if(!o||rm){els.forEach(function(e){e.classList.add('is-in');});return;}els.forEach(function(e){o.observe(e);});}`,
@@ -165,6 +169,7 @@ export const kitCatalog = () => KIT.map((k) => `- ${k.id}: ${k.use}.`).join("\n"
 /** Resolves the planner's picks (unknown names dropped; the UI blocks come with any pick). */
 export function pickKit(ids: unknown): KitModule[] {
   const want = new Set((Array.isArray(ids) ? ids : []).map((x) => String(x).toLowerCase().trim()).filter((x) => KIT_IDS.includes(x)));
+  if (want.has("stagger")) want.add("reveal");
   return KIT.filter((k) => want.has(k.id));
 }
 
@@ -174,6 +179,37 @@ export function buildKit(mods: KitModule[]): { files: DraftFile[]; head: string;
   const calls = mods.map((m) => `${m.id}()`).join(";");
   const js = `(function(){try{${BASE_JS}${mods.map((m) => m.js).join("")}${calls};d.documentElement.classList.add('js');}catch(e){}})();\n`;
   const css = [UI_CSS, ...mods.map((m) => m.css)].filter(Boolean).join("\n") + "\n";
-  const doc = `MOTION KIT ALREADY LOADED (js/kit.js and css/kit.css; do not write these effects again in main.js). Drive it with data attributes in plain HTML:\n${mods.map((m) => `- ${m.id}: ${m.doc}`).join("\n")}\nProduct mockups are built from page elements, not pictures: .ui-window (with .ui-window-bar), .ui-app with .ui-sidebar and .ui-main, .ui-phone, .ui-row, .ui-chip, .ui-dot (.is-accent, .is-ink), .ui-kpi, .ui-float, .ui-sample. Their words and numbers come from the client's own product; any sample figure is marked with a small .ui-sample note "Sample data".`;
+  const doc = `MOTION KIT ALREADY LOADED (js/kit.js and css/kit.css; do not write these effects again in main.js). css/kit.css loads BEFORE css/style.css, so your own rules win. The kit's CSS reads these custom properties: define ALL of them in :root of css/style.css: --bg (the surface of windows and panels, usually white), --bg-alt (a quiet panel tint), --ink (text), --muted (secondary text), --line (hairlines), --accent, --on-accent (text on the accent), --radius, and --mono (a monospace font stack, used by .ui-mono). Drive the modules with data attributes in plain HTML:\n${mods.map((m) => `- ${m.id}: ${m.doc}`).join("\n")}\nProduct mockups are built from page elements, not pictures: .ui-window (with .ui-window-bar), .ui-app with .ui-sidebar and .ui-main, .ui-phone, .ui-row, .ui-chip, .ui-dot (.is-accent, .is-ink), .ui-kpi, .ui-float, .ui-sample. Their words and numbers come from the client's own product; any sample figure is marked with a small .ui-sample note "Sample data".`;
   return { files: [{ path: "js/kit.js", content: js }, { path: "css/kit.css", content: css }], head: `<link rel="stylesheet" href="css/kit.css">`, body: `<script src="js/kit.js"></script>`, doc };
+}
+
+/** Puts the kit's and the libraries' stylesheet links BEFORE the site's own stylesheet link, so the site's rules win over the kit's defaults. */
+export function placeKitHead(head: string, kitHead: string): string {
+  if (!kitHead) return head;
+  const at = Math.max(head.indexOf('href="css/style.css"'), head.indexOf("href='css/style.css'"));
+  if (at < 0) return kitHead + "\n" + head;
+  const start = head.lastIndexOf("<link", at);
+  return start < 0 ? kitHead + "\n" + head : head.slice(0, start) + kitHead + "\n" + head.slice(start);
+}
+
+const TRIGGERS: Record<string, string> = { stagger: "data-stagger", reveal: "data-reveal", stepper: "data-stepper", tabs: "data-tabs", filter: "data-filter-group", counters: "data-count", bars: "data-bar", marquee: "data-marquee", parallax: "data-parallax", header: "data-header", typing: "data-typing", flow: "data-flow", spark: "data-spark", dots: "data-dots", orbit: "data-orbit", ruler: "data-ruler", menu: "data-menu", art: "data-art" };
+
+/** After the pages are assembled: ship only the kit modules the pages actually use (a module chosen in the plan but never used is dead JavaScript). */
+export function pruneKit(files: DraftFile[]): { files: DraftFile[]; removed: string[] } {
+  const js = files.find((f) => f.path === "js/kit.js"); const css = files.find((f) => f.path === "css/kit.css");
+  if (!js || !css) return { files: [...files], removed: [] };
+  const html = files.filter((f) => !f.b64 && /\.html?$/i.test(f.path)).map((f) => f.content).join("\n");
+  const shipped = KIT.filter((k) => js.content.includes("function " + k.id + "("));
+  const used = shipped.filter((k) => html.includes(TRIGGERS[k.id] ?? "\u0000") || (k.id === "reveal" && html.includes("data-stagger")));
+  const removed = shipped.filter((k) => !used.includes(k)).map((k) => k.id);
+  if (!removed.length) return { files: [...files], removed: [] };
+  const stripTag = (h: string, tag: string) => h.split(tag).join("");
+  const uiOnly = !used.length && html.includes("ui-");
+  const rebuilt = used.length ? buildKit(used).files : [];
+  const dropScript = !used.length, dropLink = !used.length && !uiOnly;   // the script tag goes when no module is left; the stylesheet tag goes when no block is used either
+  const tidy = (h: string) => { let c = h; if (dropScript) c = stripTag(stripTag(c, '<script src="js/kit.js"></script>\n'), '<script src="js/kit.js"></script>'); if (dropLink) c = stripTag(stripTag(c, '<link rel="stylesheet" href="css/kit.css">\n'), '<link rel="stylesheet" href="css/kit.css">'); return c; };
+  const next = files.filter((f) => f.path !== "js/kit.js" && f.path !== "css/kit.css").map((f) => (f.b64 || !/\.html?$/i.test(f.path) ? f : { ...f, content: tidy(f.content) }));
+  if (used.length) next.push(...rebuilt);
+  else if (uiOnly) next.push({ path: "css/kit.css", content: UI_CSS + "\n" });
+  return { files: next, removed };
 }

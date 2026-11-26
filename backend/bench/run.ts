@@ -44,7 +44,12 @@ function installReplay(caseId: string) {
   const { findRef } = await import("../src/lib/framerrefs"); const { briefSchema } = await import("../src/lib/aibrief");
   const { freshBuild } = await import("../src/lib/freshbuild"); const { probeSite } = await import("../src/lib/sitecheck"); const { finalVerify } = await import("../src/lib/finalverify");
   const c = JSON.parse(readFileSync(join("bench", "cases", `${id}.json`), "utf8")) as { reference: string; brief: unknown };
-  const ref = findRef(c.reference); if (!ref) throw new Error(`reference not found: ${c.reference}`);
+  // a reference is a slug from the CMS list, or any public https address of a live site
+  const live = /^https:\/\//i.test(c.reference) ? new URL(c.reference) : null;
+  const ref = live
+    ? ({ source: "other", slug: live.hostname.split(".")[0], name: live.hostname.split(".")[0].replace(/^./, (x) => x.toUpperCase()), categories: [], categoryLabels: [], tags: [], status: "", image: null, description: "", url: live.href, preview: live.href } as never as NonNullable<ReturnType<typeof findRef>>)
+    : findRef(c.reference);
+  if (!ref) throw new Error(`reference not found: ${c.reference}`);
   const brief = briefSchema.parse(c.brief);
   console.log(`CASE ${id} | reference ${ref.name} | mode ${replay ? "REPLAY (model output pre-written)" : "real AI"}`);
   const t0 = Date.now();

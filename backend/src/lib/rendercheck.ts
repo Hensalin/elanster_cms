@@ -404,3 +404,19 @@ export async function openBrowser(profile: string, allowNet = false): Promise<Op
     return { cdp: c, sessionId, close: async () => { c.close(); try { p.kill(); } catch { /* already gone */ } } };
   } catch { cdp?.close(); try { proc?.kill(); } catch { /* already gone */ } return null; }
 }
+
+/** Writes a site's files to a temporary folder, serves it on a local address, runs fn with that address, and cleans up. For tools that need to open the BUILT site like a visitor would. */
+export async function withServedSite<T>(files: DraftFile[], fn: (base: string, home: string) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), "elanstercms-serve-"));
+  let server: Server | null = null;
+  try {
+    for (const f of files) {
+      const p = resolve(dir, "./" + f.path.replace(/^\/+/, ""));
+      if (p !== dir && !p.startsWith(dir + sep)) continue;
+      await mkdir(dirname(p), { recursive: true });
+      await writeFile(p, f.b64 ? Buffer.from(f.content, "base64") : f.content);
+    }
+    const s = await serve(dir); server = s.server;
+    return await fn(`http://127.0.0.1:${s.port}`, homePath(files) || htmlPages(files)[0]?.path || "index.html");
+  } finally { if (server) await new Promise<void>((r) => server!.close(() => r())); await rm(dir, { recursive: true, force: true }).catch(() => {}); }
+}

@@ -11,26 +11,27 @@ import { openBrowser } from "./rendercheck";
    reference's words is returned (only structure), and the pictures are only handed to the AI to look at, never stored or put on a site. */
 
 export type ScanShot = { type: "image/jpeg"; b64: string; label: string };
-export type ScanResult = { available: boolean; shots: ScanShot[]; facts: string; error?: string };
+export type MotionRow = { pct: number; moving: number; canvases: number; running: number };
+export type ScanResult = { available: boolean; shots: ScanShot[]; facts: string; error?: string; /** the measurements behind the facts, for comparing two pages */ scan?: Scan; motionRows?: MotionRow[] };
 type Fam = { family: string; count: number; upper: number; size: string; weight: string; tracking: string };
 type Block = { y: number; h: number; bg: string; dark: boolean; headings: number; buttons: number; images: number; svgs: number; canvases: number; videos: number; cols: number; sticky: number };
-type Scan = { families: Fam[]; h1?: { size: string; weight: string; tracking: string; family: string }; body?: { size: string; family: string }; blocks: Block[]; canvases: { y: number; w: number; h: number }[]; height: number; sticky: number; fixed: number };
+export type Scan = { styled: number; anim: number; trans: number; pictures: number; videos: number; families: Fam[]; h1?: { size: string; weight: string; tracking: string; family: string }; body?: { size: string; family: string }; blocks: Block[]; canvases: { y: number; w: number; h: number }[]; height: number; sticky: number; fixed: number };
 
 const SCAN = `(function(){
 function cs(e){return getComputedStyle(e);}
 function bgOf(e){var x=e;for(var i=0;i<14&&x;i++){var c=cs(x).backgroundColor;if(c&&c!=='rgba(0, 0, 0, 0)'&&c!=='transparent')return c;x=x.parentElement;}return 'rgb(255, 255, 255)';}
 function lum(c){var m=c.match(/[0-9.]+/g);if(!m||m.length<3)return 1;return (0.2126*(+m[0])+0.7152*(+m[1])+0.0722*(+m[2]))/255;}
 function hex(c){var m=c.match(/[0-9.]+/g);if(!m||m.length<3)return c;function h(n){n=Math.round(+n);return (n<16?'0':'')+n.toString(16);}return '#'+h(m[0])+h(m[1])+h(m[2]);}
-var out={families:[],blocks:[],canvases:[],height:document.documentElement.scrollHeight,sticky:0,fixed:0};
-var fam={},all=document.querySelectorAll('body *'),texts=0;
-for(var i=0;i<all.length&&i<5000;i++){var e=all[i],s=cs(e);if(s.position==='sticky')out.sticky++;if(s.position==='fixed')out.fixed++;
+var out={families:[],blocks:[],canvases:[],height:document.documentElement.scrollHeight,sticky:0,fixed:0,styled:0,anim:0,trans:0,pictures:document.querySelectorAll('img,picture').length,videos:document.querySelectorAll('video').length};
+var fam={},lfam={},all=document.querySelectorAll('body *'),texts=0;
+for(var i=0;i<all.length&&i<5000;i++){var e=all[i],s=cs(e);if(s.position==='sticky')out.sticky++;if(s.position==='fixed')out.fixed++;if(s.animationName&&s.animationName!=='none')out.anim++;if(s.transitionDuration&&s.transitionDuration!=='0s')out.trans++;var sa=e.getAttribute('style');if(sa&&/transform|opacity|will-change/.test(sa))out.styled++;
  var own='';for(var k=0;k<e.childNodes.length;k++){if(e.childNodes[k].nodeType===3)own+=e.childNodes[k].nodeValue;}
- if(own.trim().length<2)continue;var r=e.getBoundingClientRect();if(r.width<2||r.height<2||s.visibility==='hidden'||s.display==='none')continue;texts++;
+ if(own.trim().length<2)continue;if(own.trim().length>=50){var lk=cs(e).fontFamily.split(',')[0].replace(/["']/g,'')+'|'+cs(e).fontSize;lfam[lk]=(lfam[lk]||0)+1;}var r=e.getBoundingClientRect();if(r.width<2||r.height<2||s.visibility==='hidden'||s.display==='none')continue;texts++;
  var f=s.fontFamily.split(',')[0].replace(/["']/g,'').trim(),key=f+'|'+s.fontSize+'|'+s.fontWeight+'|'+s.letterSpacing;var x=fam[key];
  if(!x){x=fam[key]={family:f,count:0,upper:0,size:s.fontSize,weight:s.fontWeight,tracking:s.letterSpacing};}x.count++;if(s.textTransform==='uppercase')x.upper++;}
 var list=[];for(var q in fam)list.push(fam[q]);list.sort(function(a,b){return b.count-a.count;});out.families=list.slice(0,8);
 var h1=document.querySelector('h1');if(h1){var hs=cs(h1);out.h1={size:hs.fontSize,weight:hs.fontWeight,tracking:hs.letterSpacing,family:hs.fontFamily.split(',')[0].replace(/["']/g,'')};}
-var p=document.querySelector('p');if(p){var ps=cs(p);out.body={size:ps.fontSize,family:ps.fontFamily.split(',')[0].replace(/["']/g,'')};}
+var bk=null,bc=0;for(var q2 in lfam){if(lfam[q2]>bc){bc=lfam[q2];bk=q2;}}if(bk){var pr=bk.split('|');out.body={family:pr[0],size:pr[1]};}
 var cand=[];for(var j=0;j<all.length&&j<6000;j++){var el=all[j],r2=el.getBoundingClientRect();if(r2.width>=innerWidth*0.85&&r2.height>=220&&r2.height<=1500)cand.push({el:el,top:r2.top+scrollY,h:r2.height});}
 cand.sort(function(a,b){return a.top-b.top||b.h-a.h;});var chosen=[];
 for(var c=0;c<cand.length;c++){var cc=cand[c],clash=false;for(var d=0;d<chosen.length;d++){var o=chosen[d],ov=Math.min(o.top+o.h,cc.top+cc.h)-Math.max(o.top,cc.top);if(ov>0.5*Math.min(o.h,cc.h)){clash=true;break;}}if(!clash)chosen.push(cc);}
@@ -38,7 +39,7 @@ chosen.sort(function(a,b){return a.top-b.top;});
 for(var n=0;n<chosen.length&&n<24;n++){var b=chosen[n],el2=b.el,bg=bgOf(el2),st=0,cols=1;var kids=el2.querySelectorAll('*');for(var z=0;z<kids.length&&z<800;z++){if(cs(kids[z]).position==='sticky')st++;}
  var ws=[].slice.call(el2.children).map(function(k){return Math.round(k.getBoundingClientRect().width);}).filter(function(w){return w>40;});if(ws.length>1)cols=ws.length;
  out.blocks.push({y:Math.round(b.top),h:Math.round(b.h),bg:hex(bg),dark:lum(bg)<0.35,headings:el2.querySelectorAll('h1,h2,h3').length,buttons:el2.querySelectorAll('button,a[role=button],[class*=button],[class*=btn]').length,images:el2.querySelectorAll('img,picture').length,svgs:el2.querySelectorAll('svg').length,canvases:el2.querySelectorAll('canvas').length,videos:el2.querySelectorAll('video').length,cols:cols,sticky:st});}
-var cv=document.querySelectorAll('canvas');for(var v=0;v<cv.length&&v<24;v++){var cr=cv[v].getBoundingClientRect();if(cr.width>60&&cr.height>60)out.canvases.push({y:Math.round(cr.top+scrollY),w:Math.round(cr.width),h:Math.round(cr.height)});}
+out.styled+=document.querySelectorAll('[data-reveal],[data-aos],[data-animate],[data-framer-appear-id],[class*="reveal"]').length;var cv=document.querySelectorAll('canvas');for(var v=0;v<cv.length&&v<24;v++){var cr=cv[v].getBoundingClientRect();if(cr.width>60&&cr.height>60)out.canvases.push({y:Math.round(cr.top+scrollY),w:Math.round(cr.width),h:Math.round(cr.height)});}
 return out;})()`;
 
 const SAMPLE = `(function(){var r=[],all=document.querySelectorAll('body *');for(var i=0;i<all.length&&r.length<400;i++){var e=all[i],b=e.getBoundingClientRect();if(b.bottom<0||b.top>innerHeight||b.width<4||b.height<4)continue;var s=getComputedStyle(e);r.push(s.transform+'|'+s.opacity);}
@@ -73,7 +74,7 @@ export async function scanReference(url: string, o: { allowLocal?: boolean; maxS
   const dir = await mkdtemp(join(tmpdir(), "elanstercms-scan-")); await mkdir(join(dir, "p"), { recursive: true });
   const b = await openBrowser(join(dir, "p"), true);
   if (!b) { await rm(dir, { recursive: true, force: true }).catch(() => {}); return { available: false, shots: [], facts: "" }; }
-  const shots: ScanShot[] = []; const cap = o.maxShots ?? 14; const hovers: string[] = []; const motion: string[] = [];
+  const shots: ScanShot[] = []; const cap = o.maxShots ?? 14; const hovers: string[] = []; const motion: string[] = []; const motionRows: MotionRow[] = [];
   const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
   try {
     const { cdp, sessionId } = b;
@@ -103,6 +104,7 @@ export async function scanReference(url: string, o: { allowLocal?: boolean; maxS
       const s1 = await evalv<{ sig: string[]; canvases: number; running: number }>(SAMPLE); await wait(700); const s2 = await evalv<{ sig: string[]; canvases: number; running: number }>(SAMPLE);
       if (s1 && s2) {
         const moving = s1.sig.reduce((n, v, k) => n + (s2.sig[k] !== undefined && s2.sig[k] !== v ? 1 : 0), 0);
+        motionRows.push({ pct: Math.round((y / Math.max(1, height - 900)) * 100), moving, canvases: s2.canvases, running: s2.running });
         const note = `${Math.round((y / Math.max(1, height - 900)) * 100)}%: ${moving} elements moving, ${s2.canvases} canvas(es) in view, ${s2.running} animations running`;
         if (moving >= 3 && extras >= 2) {
           extras -= 2; motion.push(note + " (extra frames taken)");
@@ -111,7 +113,16 @@ export async function scanReference(url: string, o: { allowLocal?: boolean; maxS
       }
     }
     await open(390, 844); await shot("phone, top of the page", true);
-    return { available: true, shots, facts: scan ? scanFacts(scan, hovers, motion) : "" };
+    return { available: true, shots, facts: scan ? scanFacts(scan, hovers, motion) : "", scan, motionRows };
   } catch (e) { return { available: true, shots, facts: "", error: (e as Error).message }; }
   finally { await b.close(); await rm(dir, { recursive: true, force: true }).catch(() => {}); }
+}
+
+/** Which of the reference's pictures to show a call that can only take a few: the top of the page, one from the middle, the last, and the phone view; the repeated frames of one moving view are left out. */
+export function pickReferenceShots<T>(shots: T[], labels: string[], n: number): T[] {
+  const idx = labels.map((_, i) => i); const desktop = idx.filter((i) => !/later|phone/.test(labels[i] ?? ""));
+  const pick = [...new Set([desktop[0], desktop[Math.floor(desktop.length / 2)], desktop[desktop.length - 1]])].filter((i): i is number => i !== undefined);
+  const phone = idx.find((i) => /phone/.test(labels[i] ?? ""));
+  if (phone !== undefined) pick.push(phone);
+  return pick.slice(0, n).map((i) => shots[i]).filter((x) => x !== undefined);
 }
