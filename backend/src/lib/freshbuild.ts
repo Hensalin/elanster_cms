@@ -15,7 +15,9 @@ import { probeSite } from "./sitecheck";
 import { fixLoop } from "./fixloop";
 import { agentEnabled, agentRefine } from "./agentrefine";
 import { deliveryReport } from "./report";
-import { ANTI_SLOP, ARCHITECTURE, CONTENT_MAPPING, CONTENT_RESEARCH, DESIGN_SKILLS, FUNCTIONAL, IMAGES, MISSING_RULE, REFERENCE_ANALYSIS, SECTION_HINT, SEO_PERFORMANCE, siteTypeOf } from "./prompts";
+import { renderCheck } from "./rendercheck";
+import { buildContract, contractText, type Contract } from "./contract";
+import { ANTI_SLOP, ARCHITECTURE, CONTENT_MAPPING, CONTENT_RESEARCH, DESIGN_SKILLS, FUNCTIONAL, IMAGES, EXISTING_PROJECT, MISSING_RULE, OUTPUT_TYPE, PAGE_COUNT, REFERENCE_ANALYSIS, SECTION_HINT, SEO_PERFORMANCE, SOURCES, siteTypeOf } from "./prompts";
 import type { Ref } from "./framerrefs";
 
 /* A fresh website in a reference's design, written from the client's own content: the way it works when a person looks at a site and builds a new one.
@@ -30,7 +32,8 @@ type Brief = z.infer<typeof briefSchema>;
 type Upload = { name: string; type: "image/png" | "image/jpeg" | "image/webp"; b64: string };
 type Asset = { path: string; about: string };
 export type PlanPage = { file: string; name: string; title: string; description: string; purpose: string; sections: string[]; images?: string[] };
-type Plan = { pages: PlanPage[]; design: string; libs?: string[]; missing?: string[] };
+type PlanRef = { observed_sections?: string[]; responsive_behaviour?: string[]; interactions?: string[]; unavailable_information?: string[] };
+type Plan = { pages: PlanPage[]; design: string; libs?: string[]; missing?: string[]; output_type?: string; backend_required?: boolean; integrations?: string[]; assumptions?: string[]; reference?: PlanRef };
 /** The AI service is sometimes busy for a minute (free tiers especially). Every call here waits and tries again, up to five times, before giving up. */
 const askRetry: typeof askAI = async (opts) => {
   for (let attempt = 0; ; attempt++) {
@@ -46,6 +49,8 @@ const PLAN_SYSTEM = `You are the design director of a small studio. You are show
 {"design":"<5 to 8 sentences: the look to build, from what you SEE and the facts: palette roles with hex values (the client's colour is the accent), fonts (Google Fonts), corner radius, spacing, section rhythm, hero style, card style, and the motion system>",
  "libs":["<ids from the LIBRARIES list that the design truly needs, or []>"],
  "missing":["<short questions for facts the client did not give>"],
+ "output_type":"marketing_website | interactive_frontend_prototype | web_application", "backend_required":false, "integrations":["<each thing that needs a backend or outside service and is not configured>"], "assumptions":["<anything you had to assume; none of it goes on the site as fact>"],
+ "reference":{"observed_sections":["<section order seen, top to bottom>"],"responsive_behaviour":["<what changes on tablet and phone, or not observed>"],"interactions":["<hover, scroll, menu behaviour seen, or not observed>"],"unavailable_information":["<what you could not see>"]},
  "pages":[{"file":"index.html","name":"Home","title":"<page title, 30-60 characters>","description":"<120-155 characters from real facts>","purpose":"<one sentence>","sections":["<role: layout idea: the real content that goes in it, taken from the brief>", "..."],"images":["<asset paths from the list that fit this page>"]}]}
 Rules: build exactly the client's chosen pages in their order, named as the client named them (file names from the page names: about.html, services.html; the home page is index.html). Each page has 3 to 6 sections, each with one idea. Use only facts from the brief; where a fact is missing, plan the section without it or leave it out; invent nothing. The first screen of the home page holds the business name, the place, one hard fact and one main action. Match the reference's section ORDER and rhythm where it fits this business. Choose libraries only for what the reference really does that plain CSS and the built-in script cannot (a carousel, scroll-linked sequences, smooth scrolling): an unnecessary library is a fault. Avoid the generic AI look: no repeated identical card grids, no gradient text, no glowing effects, no floating decorative blobs or icons, no oversized rounded corners and soft shadows everywhere; every section gets its own composition and a clear purpose.`;
 
@@ -59,17 +64,17 @@ Use relative links and paths. No external scripts. No code comments.`;
 
 const PAGE_BASE = `Write ONE page of the website. Output ONLY one file in the file format, named as given: it contains ONLY the page's content, a sequence of <section> elements for inside <main> (no <html>, <head>, header, footer or script tags). Use ONLY the CSS classes that exist in css/style.css below (add nothing new except through a second file css/<page>.css if the page truly needs extra styles; link nothing yourself). Use the motion attributes and classes the stylesheet defines. Use exactly one h1. Content comes only from the client's brief; invent no facts, names, times, numbers or quotes; leave out what the brief does not give. Use ONLY the picture files listed as assets (with alt text that describes the picture plainly and never claims it shows the client's own place or people unless the brief says so). Every link goes to a page of this site, a tel:, a mailto: or a real address from the brief.`;
 
-const PLAN_FULL = [PLAN_SYSTEM, REFERENCE_ANALYSIS, CONTENT_RESEARCH, DESIGN_SKILLS, CONTENT_MAPPING, MISSING_RULE].join("\n\n");
+const PLAN_FULL = [PLAN_SYSTEM, REFERENCE_ANALYSIS, CONTENT_RESEARCH, DESIGN_SKILLS, CONTENT_MAPPING, MISSING_RULE, OUTPUT_TYPE, PAGE_COUNT, SOURCES, EXISTING_PROJECT].join("\n\n");
 const FOUNDATION_TASK = [FOUNDATION_BASE, FUNCTIONAL, ARCHITECTURE, SEO_PERFORMANCE, ANTI_SLOP].join("\n\n");
 const PAGE_TASK = [PAGE_BASE, FUNCTIONAL, IMAGES, SEO_PERFORMANCE].join("\n\n");
 
 async function jsonOf(text: string): Promise<Plan | null> {
   const a = text.indexOf("{"), b = text.lastIndexOf("}"); if (a < 0 || b <= a) return null;
-  try { const j = JSON.parse(text.slice(a, b + 1)) as { design?: string; pages?: PlanPage[]; libs?: string[]; missing?: string[] }; if (!Array.isArray(j.pages) || !j.pages.length) return null; return { design: String(j.design ?? ""), pages: j.pages, libs: Array.isArray(j.libs) ? j.libs : [], missing: Array.isArray(j.missing) ? j.missing.filter((q) => typeof q === "string").slice(0, 8) : [] }; } catch { return null; }
+  try { const j = JSON.parse(text.slice(a, b + 1)) as { design?: string; pages?: PlanPage[]; libs?: string[]; missing?: string[]; output_type?: string; backend_required?: boolean; integrations?: string[]; assumptions?: string[]; reference?: PlanRef }; if (!Array.isArray(j.pages) || !j.pages.length) return null; return { design: String(j.design ?? ""), output_type: j.output_type, backend_required: j.backend_required, integrations: j.integrations, assumptions: j.assumptions, reference: j.reference, pages: j.pages, libs: Array.isArray(j.libs) ? j.libs : [], missing: Array.isArray(j.missing) ? j.missing.filter((q) => typeof q === "string").slice(0, 8) : [] }; } catch { return null; }
 }
 const fallbackPlan = (brief: Brief): Plan => ({ design: "A clean, modern website with a strong hero, generous spacing and a single accent colour.", pages: (brief.pages?.length ? brief.pages : ["Home", "About", "Services", "Contact"]).slice(0, 12).map((n, i) => ({ file: i === 0 ? "index.html" : `${slug(n)}.html`, name: n, title: `${n} | ${brief.name}`.slice(0, 60), description: `${n} at ${brief.name}${brief.address ? `, ${brief.address}` : ""}.`.slice(0, 155), purpose: n, sections: [] })) });
 
-export type FreshResult = { files: DraftFile[]; notes: string[]; plan: Plan; report: string };
+export type FreshResult = { files: DraftFile[]; notes: string[]; plan: Plan; report: string; contract: Contract };
 export async function freshBuild(ref: Ref, brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; onStep?: (s: string) => void } = {}): Promise<FreshResult> {
   const step = o.onStep ?? (() => {}); const notes: string[] = []; const files: DraftFile[] = []; const assets: Asset[] = [];
   const SYS = skillsFor(brief.kind);   // the master prompt for this kind of client (a church keeps it unchanged)
@@ -110,7 +115,11 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
   // the client's pages are the pages, whatever the plan says
   const wanted = (brief.pages?.length ? brief.pages : plan.pages.map((p) => p.name)).slice(0, 12);
   const pages: PlanPage[] = wanted.map((name, i) => { const hit = plan!.pages.find((p) => p.name.toLowerCase() === name.toLowerCase()) ?? plan!.pages[i]; const f = i === 0 ? "index.html" : `${slug(name)}.html`; return { file: f, name, title: (hit?.title || `${name} | ${brief.name}`).slice(0, 70), description: (hit?.description || `${name} at ${brief.name}.`).slice(0, 160), purpose: hit?.purpose ?? name, sections: hit?.sections ?? [], images: hit?.images }; });
-  const planText = `DESIGN DIRECTION\n${plan.design}\n\nPAGES\n${pages.map((p) => `- ${p.file} (${p.name}): ${p.purpose}\n${p.sections.map((s) => `    * ${s}`).join("\n")}`).join("\n")}`;
+  let planText = `DESIGN DIRECTION\n${plan.design}\n\nPAGES\n${pages.map((p) => `- ${p.file} (${p.name}): ${p.purpose}\n${p.sections.map((s) => `    * ${s}`).join("\n")}`).join("\n")}`;
+  const contract = buildContract({ brief, refName: ref.name, refUrl: ref.url, facts: intel.facts, hasCover: !!intel.cover, plan, pages: pages.map((p) => ({ file: p.file, name: p.name, purpose: p.purpose, sections: p.sections })), assets, existingText: o.existing });
+  planText += `\n\nCONTRACT (JSON: the agreed facts and decisions of the earlier stages; follow it, and use only confirmed_facts as business facts)\n${contractText(contract)}`;
+  if (contract.technical_requirements.backend_required || contract.technical_requirements.integrations_not_configured.length) notes.push(`Needs a backend or outside service (not configured): ${contract.technical_requirements.integrations_not_configured.join(", ") || "see the plan"}.`);
+  if (contract.reference.unavailable_information.length) notes.push(`Not available from the reference: ${contract.reference.unavailable_information.join(" ")}`);
 
   // 2b) the libraries the design needs, downloaded into the draft (nothing is loaded from outside)
   const chosen = pickLibs(plan.libs);
@@ -172,5 +181,9 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
   const missing = pages.filter((p) => !written.has(p.file)).map((p) => p.name); if (missing.length) notes.push(`These pages could not be written: ${missing.join(", ")}.`);
   // last, the facts a model cannot be trusted with: the brand colour, contrast and the client's contact links
   for (const c of probeSite(out, brief)) if (c.status === "fail" || (c.status === "warn" && ["brand", "contrast", "contacts"].includes(c.id))) notes.push(`${c.label}: ${c.detail}`);
-  return { files: out, notes, plan: { pages, design: plan.design }, report: deliveryReport(out, brief, notes, pages) };
+  // a real browser test of the finished site (when this machine has Chrome or Edge); the report says exactly what ran and what did not
+  let render: Awaited<ReturnType<typeof renderCheck>> | undefined;
+  try { o.onStep?.("Testing the finished site in a browser"); render = await renderCheck(out, { shots: false }); } catch { render = undefined; }
+  const tr = contract.technical_requirements;
+  return { files: out, notes, plan: { pages, design: plan.design }, report: deliveryReport(out, brief, notes, pages, { render, backend: { required: tr.backend_required, integrations: tr.integrations_not_configured, outputType: tr.output_type } }), contract };
 }

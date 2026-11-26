@@ -6,7 +6,9 @@ import { probeSite } from "./sitecheck";
 
 type Brief = Parameters<typeof probeSite>[1];
 
-export function deliveryReport(files: DraftFile[], brief: Brief, notes: string[], pages: { file: string; name: string }[]): string {
+export type ReportExtras = { render?: { available: boolean; checks: { status: string; label: string; detail: string }[]; ran?: string[]; notRun?: string[] }; backend?: { required: boolean; integrations: string[]; outputType: string } };
+
+export function deliveryReport(files: DraftFile[], brief: Brief, notes: string[], pages: { file: string; name: string }[], x: ReportExtras = {}): string {
   const checks = probeSite(files, brief);
   const by = (s: string) => checks.filter((c) => c.status === s);
   const credits = files.find((f) => f.path === "images/CREDITS.txt");
@@ -21,7 +23,13 @@ export function deliveryReport(files: DraftFile[], brief: Brief, notes: string[]
   L.push("", "MISSING INFORMATION FROM THE CLIENT", ...(questions.length ? questions.map((q) => `- ${q}`) : ["- none reported"]));
   L.push("", "PICTURES", `- ${credits ? credits.content.replace(/\r?\n+/g, " ").slice(0, 300) : "no online pictures were used"}`);
   L.push("", "LIBRARIES", `- ${libs.length ? libs.join(", ") + " (local files; licences are MIT-style or similar)" : "none (plain HTML, CSS and JavaScript)"}`);
-  L.push("", "NOT DONE", "- pictures are not resized or converted to WebP here", "- there is no comparison against the reference's screenshots yet", "- no Lighthouse or full accessibility audit has been run");
+  // tests: only what really ran is reported as run
+  const r = x.render;
+  L.push("", "TESTS RUN", "- file, link, picture, phone-rule, motion, content, brand, contact and AI-look checks (from the files)");
+  if (r?.available) L.push(...(r.ran ?? []).map((t) => `- in a real browser: ${t}`), ...r.checks.filter((c) => c.status !== "ok").map((c) => `- browser found a problem: ${c.label}. ${c.detail}`));
+  L.push("", "TESTS NOT RUN", ...(r?.available ? (r.notRun ?? []) : ["no browser was available on this server, so nothing was tested in a real browser (layout at phone sizes, mobile menu, keyboard, console errors)", ...(r?.notRun ?? ["form submission", "comparison of screenshots with the reference", "performance score (Lighthouse)"])]).map((t) => `- ${t}`));
+  if (x.backend) L.push("", "BACKEND AND OUTSIDE SERVICES", `- Output type: ${x.backend.outputType}.`, ...(x.backend.required || x.backend.integrations.length ? [`- Needs a backend or service, NOT configured: ${x.backend.integrations.join(", ") || "see the plan"}. The interface is built; no backend operation is simulated.`] : ["- Nothing here needs a backend."]));
+  L.push("", "NOT DONE", "- pictures are not resized or converted to WebP here");
   if (other.length) L.push("", "NOTES FROM THE BUILD", ...other.map((n) => `- ${n}`));
   L.push("", "EDIT AND PUBLISH", "- Click any text or picture in the editor to change it; use Pages to add, rename or remove pages.", "- Run Full check after editing, then Publish to send the site to GitHub.");
   return L.join("\n");

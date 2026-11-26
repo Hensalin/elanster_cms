@@ -38,7 +38,7 @@ Map the reference section by section, in its order: its hero becomes the client'
 
 /** What every control and page must really do. */
 export const FUNCTIONAL = `FUNCTIONAL REQUIREMENTS
-Every navigation link goes to a page that exists; the mobile menu opens and closes with the keyboard and the button (aria-expanded updated); accordions open and close; tabs, filters and search exist only if they work; forms have labelled fields, validation messages, a visible sending, success and error state and a real way to reach the owner (mailto, tel or the client's form address); buttons do what their label says. No dead buttons, no decorative controls that pretend to work, no href="#", no links to empty destinations. Content stays visible without JavaScript. Respect prefers-reduced-motion.`;
+Every navigation link goes to a page that exists; the mobile menu opens and closes with the keyboard and the button (aria-expanded updated); accordions open and close; tabs, filters and search exist only if they work; forms have labelled fields, validation messages, a visible sending, success and error state and a real way to reach the owner (mailto, tel or the client's form address); buttons do what their label says. No dead buttons, no decorative controls that pretend to work, no href="#", no links to empty destinations. A form shows only the states its real submission method supports; never show a success message for something that was not sent. Content stays visible without JavaScript. Respect prefers-reduced-motion.`;
 
 /** Files, structure and code quality. */
 export const ARCHITECTURE = `PROJECT STRUCTURE AND CODE
@@ -64,3 +64,17 @@ The checks listed with the files come from running the site: file and link check
 export const MISSING_RULE = `Add a top-level "missing":[...] array: short, specific questions for facts a planned or removed section needs and the brief did not give (for example "What are your opening hours?"), at most 8.`;
 
 export const SECTION_HINT = (t: SiteType) => `This is a ${t.id} website. Typical sections for this kind of site: ${t.sections}. Use them as a menu to choose from, never as a checklist: a section appears only when the client has real content for it and the reference's structure makes room for it.`;
+
+/** Decided in the plan, before any code: what kind of thing is being built, and what static files can honestly do. */
+export const OUTPUT_TYPE = `OUTPUT TYPE (decide first, report it as "output_type")
+Classify the request as marketing_website, interactive_frontend_prototype or web_application. Static HTML, CSS and JavaScript can do the front end: layout, navigation, menus, accordions, tabs, sliders, client-side validation, animation. Sign-in and registration, payments, user dashboards, database reads and writes, AI API calls, server-side search and secure form submission need a backend or an outside service. For those: build the interface only, never simulate a finished backend operation (no fake login, fake payment, fake "message sent"), never put a secret key or credential in a front-end file, and list each one in "integrations" as not configured. Set "backend_required" to true when the request needs one. A contact form with no configured destination uses mailto or tel links, or is left out.`;
+
+/** How many pages, and what the facts about the business are allowed to be based on. */
+export const PAGE_COUNT = `HOW MANY PAGES
+Choose one page or several from the content the client really has and the reference's structure. A common page (Services, Work, About, Contact) is created only when there is real content for it; a page with one paragraph belongs on the home page as a section. The client's own page list is followed when they gave one.`;
+
+export const SOURCES = `FACT SOURCES
+Every business fact you use has a source: the customer's brief, an uploaded document, the customer's existing website, or a confirmed customer reply. A fact without a source is an assumption: list it under "assumptions" and do not state it on the site. Reference content is never a source of business facts.`;
+
+export const EXISTING_PROJECT = `NEW OR EXISTING PROJECT
+Say whether this is a new project or a change to an existing one. For an existing project keep its folder structure, its working features and its CMS requirements, and change only what the task names; never delete or rename a working file without saying why.`;

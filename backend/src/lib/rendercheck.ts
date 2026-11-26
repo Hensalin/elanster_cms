@@ -25,7 +25,7 @@ type Qa = {
   errors: string[]; textLength: number; missingAlt: number;
 };
 export type RenderShot = { page: string; width: number; bytes: number; file?: string; dataUrl?: string };
-export type RenderResult = { available: boolean; checks: Check[]; screenshots: RenderShot[]; error?: string };
+export type RenderResult = { available: boolean; checks: Check[]; screenshots: RenderShot[]; error?: string; /** what was really executed, and what was not, so a report never claims a test that did not run */ ran?: string[]; notRun?: string[] };
 
 const WIN = [
   process.env.CHROME_PATH,
@@ -91,6 +91,27 @@ const QA_EXPR = `(function(){
   for (var j = 0; j < imgs.length; j++) { var im = imgs[j]; if (im.complete && im.naturalWidth === 0) out.brokenImages.push(im.getAttribute('src') || ''); if (!im.getAttribute('alt')) out.missingAlt++; }
   var els = document.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,a,button,span,label,td,th,small,strong,em');
   for (var k = 0; k < els.length; k++) { var e = els[k], t = (e.innerText || '').trim(); if (!t || t.length > 220) continue; var cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue; var er = e.getBoundingClientRect(); if (er.width < 2 || er.height < 2) continue; var fg = parse(cs.color); if (!fg || fg.a < 0.9) continue; var back = bg(e); if (!back) continue; var cr = ratio(fg,back), size = parseFloat(cs.fontSize) || 16, weight = parseInt(cs.fontWeight,10) || 400; var need = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5; if (cr < need - 0.05) { out.contrast.push({ text: t.slice(0,60), ratio: Math.round(cr * 100) / 100, need: need, color: cs.color, bg: 'rgb(' + back.r + ',' + back.g + ',' + back.b + ')' }); if (out.contrast.length >= 12) break; } }
+  return out;
+})()`;
+
+const INTERACT_EXPR = `(async function(){
+  var sleep=function(ms){return new Promise(function(r){setTimeout(r,ms)})};
+  function vis(el){var r=el.getBoundingClientRect();var cs=getComputedStyle(el);return r.width>0&&r.height>0&&cs.visibility!=='hidden'&&cs.display!=='none';}
+  var out={menu:{found:false},keyboard:{}};
+  var sel='button[aria-controls],button[aria-expanded],[aria-label*="menu" i],.menu-toggle,.nav-toggle,.hamburger,.burger,.menu-btn,.navbar-toggler';
+  var btns=[].slice.call(document.querySelectorAll(sel)).filter(vis);
+  if(btns.length){
+    var b=btns[0];out.menu.found=true;var tid=b.getAttribute('aria-controls');var tgt=tid?document.getElementById(tid):null;
+    var state=function(){return JSON.stringify({e:b.getAttribute('aria-expanded'),s:tgt?(vis(tgt)&&getComputedStyle(tgt).opacity!=='0'):null,c:document.body.className+'|'+(tgt?tgt.className:'')+'|'+b.className});};
+    var s0=state();b.click();await sleep(450);var s1=state();b.click();await sleep(450);var s2=state();
+    out.menu.opened=s0!==s1;out.menu.closed=s2!==s1;out.menu.hasAria=b.hasAttribute('aria-expanded');
+  }
+  var foc=[].slice.call(document.querySelectorAll('a[href],button,input,select,textarea,[tabindex]')).filter(function(e){return vis(e)&&e.tabIndex>=0&&!e.disabled;});
+  out.keyboard.focusable=foc.length;
+  var first=document.querySelector('a[href]');out.keyboard.skipLink=!!(first&&/skip/i.test(first.textContent||'')&&/^#/.test(first.getAttribute('href')||''));
+  var seen=0,tested=0;
+  foc.slice(0,6).forEach(function(e){var c0=getComputedStyle(e);var a0=c0.outlineStyle+c0.outlineWidth+c0.boxShadow;e.focus();var c1=getComputedStyle(e);var a1=c1.outlineStyle+c1.outlineWidth+c1.boxShadow;tested++;if(a1!==a0||(c1.outlineStyle!=='none'&&parseFloat(c1.outlineWidth)>0))seen++;if(e.blur)e.blur();});
+  out.keyboard.focusTested=tested;out.keyboard.focusVisible=seen;
   return out;
 })()`;
 
@@ -167,7 +188,7 @@ export async function renderCheck(files: DraftFile[], o: { id?: string; deep?: b
     await mkdir(profile, { recursive: true });
     for (const f of files) {
       // A draft path must never escape the temporary folder we made for this check.
-      const p = resolve(dir, "." + f.path.replace(/^\/+/, ""));
+      const p = resolve(dir, "./" + f.path.replace(/^\/+/, ""));
       if (p !== dir && !p.startsWith(dir + sep)) continue;
       await mkdir(dirname(p), { recursive: true });
       const raw = f.b64 ? Buffer.from(f.content, "base64").toString("utf8") : f.content;
@@ -194,8 +215,8 @@ export async function renderCheck(files: DraftFile[], o: { id?: string; deep?: b
     cdp.on("Runtime.consoleAPICalled", (p) => { const c = p as { type?: string; args?: { value?: unknown; description?: string }[] }; if (c.type === "error") runtimeErrors.push((c.args ?? []).map((a) => String(a.value ?? a.description ?? "")).join(" ")); });
 
     const timeout = o.timeoutMs ?? 20_000;
-    const widthHeight = (width: number) => width === 390 ? 844 : width === 768 ? 1024 : 900;
-    const jobs: { page: string; width: number }[] = [390, 768, 1440].map((width) => ({ page: home, width }));
+    const widthHeight = (width: number) => width === 320 ? 640 : width === 390 ? 844 : width === 768 || width === 1024 ? 1024 : 900;
+    const jobs: { page: string; width: number }[] = [320, 390, 768, 1024, 1440].map((width) => ({ page: home, width }));
     if (o.deep) for (const page of pages.filter((p) => p !== home).slice(0, 4)) for (const width of [390, 1440]) jobs.push({ page, width });
 
     const qa: Qa[] = []; let firstError = "";
@@ -217,6 +238,17 @@ export async function renderCheck(files: DraftFile[], o: { id?: string; deep?: b
         qa.push(q);
       } else if (!firstError) firstError = res.exceptionDetails?.exception?.description || res.exceptionDetails?.text || "The page could not be measured.";
     }
+
+    // Interaction probe at phone width: does the mobile menu open and close, can the keyboard reach controls and see where it is
+    type Probe = { menu: { found: boolean; opened?: boolean; closed?: boolean; hasAria?: boolean }; keyboard: { focusable?: number; skipLink?: boolean; focusTested?: number; focusVisible?: number } };
+    let probe = null as Probe | null;
+    try {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await cdp.send("Page.navigate", { url: `${base}/${home.replace(/^\/+/, "")}` }, sessionId);
+      await wait(1300);
+      const pr = await cdp.send("Runtime.evaluate", { expression: INTERACT_EXPR, returnByValue: true, awaitPromise: true }, sessionId) as { result?: { value?: Probe } };
+      probe = pr.result?.value ?? null;
+    } catch { probe = null; }
 
     // Screenshots of the home page at the three widths, for a human to compare with the reference.
     let shotDir = "";
@@ -259,7 +291,18 @@ export async function renderCheck(files: DraftFile[], o: { id?: string; deep?: b
     const alt = qa.reduce((n, q) => n + q.missingAlt, 0);
     if (alt) checks.push({ id: "render-alt", group: "Rendered", status: "warn", label: "Picture descriptions", detail: `${alt} picture(s) have no alt text. Add a short description so search engines and screen readers can use them.` });
     checks.push({ id: "render-shots", group: "Rendered", status: screenshots.length ? "ok" : "warn", label: "Screenshots", detail: screenshots.length ? `${screenshots.length} screenshot(s) saved at ${screenshots.map((s) => `${s.width}px`).join(", ")}.` : "Screenshots could not be saved on this server, but the measurements above still ran." });
-    return { available: true, checks, screenshots, error: firstError || undefined };
+    const ran = [`layout at ${[...new Set(qa.map((q) => q.width))].join(", ")}px`, "sideways scrolling", "text contrast", "pictures loading", "console and page errors", "visible text"];
+    if (probe) {
+      ran.push("mobile menu open and close", "keyboard focus");
+      if (!probe.menu.found) checks.push({ id: "render-menu", group: "Rendered", status: "warn", label: "Mobile menu", detail: "No menu button was found at 390px. That is fine only if every link fits on a phone without one." });
+      else checks.push({ id: "render-menu", group: "Rendered", status: probe.menu.opened && probe.menu.closed ? "ok" : "fail", label: "Mobile menu opens and closes", detail: probe.menu.opened && probe.menu.closed ? `The menu button opens and closes the menu${probe.menu.hasAria ? "" : " (add aria-expanded so screen readers know its state)"}.` : "The menu button was clicked and the menu did not both open and close. A phone visitor may not be able to reach the pages." });
+      const k = probe.keyboard;
+      checks.push({ id: "render-keyboard", group: "Rendered", status: !k.focusable ? "fail" : (k.focusTested ?? 0) >= 3 && !k.focusVisible ? "warn" : k.skipLink ? "ok" : "warn", label: "Keyboard use",
+        detail: !k.focusable ? "No control can be reached with the keyboard." : `${k.focusable} controls can be reached with the keyboard; ${k.focusVisible}/${k.focusTested} tested ones show where the focus is${k.skipLink ? "" : "; there is no skip-to-content link"}.${(k.focusTested ?? 0) >= 3 && !k.focusVisible ? " Add a visible :focus-visible style." : ""}` });
+    }
+    const notRun = ["form submission (a static site has no server to test against)", "comparison of screenshots with the reference", "performance score (Lighthouse)"];
+    if (!probe) notRun.unshift("mobile menu and keyboard test (the browser could not run it)");
+    return { available: true, checks, screenshots, error: firstError || undefined, ran, notRun };
   } catch (e) {
     checks.push({ id: "render", group: "Rendered", status: "warn", label: "Rendered check", detail: `The browser check could not finish: ${(e as Error).message}` });
     return { available: true, checks, screenshots, error: (e as Error).message };
