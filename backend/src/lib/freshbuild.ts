@@ -7,7 +7,11 @@ import { MASTER_SYSTEM } from "./masterprompt";
 import { facts } from "./clonerewrite";
 import { refIntel } from "./refintel";
 import { findStockPhotos } from "./stockphotos";
-import { recolorSite, relinkDead } from "./clonebrand";
+import { catalogText, pickLibs, vendorLibs, vendorTags } from "./techcatalog";
+import { relinkDead } from "./clonebrand";
+import { enforceBrand } from "./brand";
+import { bindContacts } from "./contactbind";
+import { probeSite } from "./sitecheck";
 import type { Ref } from "./framerrefs";
 
 /* A fresh website in a reference's design, written from the client's own content: the way it works when a person looks at a site and builds a new one.
@@ -22,7 +26,7 @@ type Brief = z.infer<typeof briefSchema>;
 type Upload = { name: string; type: "image/png" | "image/jpeg" | "image/webp"; b64: string };
 type Asset = { path: string; about: string };
 export type PlanPage = { file: string; name: string; title: string; description: string; purpose: string; sections: string[]; images?: string[] };
-type Plan = { pages: PlanPage[]; design: string };
+type Plan = { pages: PlanPage[]; design: string; libs?: string[] };
 /** The AI service is sometimes busy for a minute (free tiers especially). Every call here waits and tries again, up to five times, before giving up. */
 const askRetry: typeof askAI = async (opts) => {
   for (let attempt = 0; ; attempt++) {
@@ -36,8 +40,9 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 const PLAN_SYSTEM = `You are the design director of a small studio. You are shown a reference website (its design facts and, when available, its cover picture) and ONE client's brief. Plan a NEW website for the client that looks and moves like the reference (its layout feel, type, colour logic, spacing, component shapes, animation) but contains only the client's own content. Reply with ONE JSON object and nothing else:
 {"design":"<5 to 8 sentences: the look to build, from what you SEE and the facts: palette roles with hex values (the client's colour is the accent), fonts (Google Fonts), corner radius, spacing, section rhythm, hero style, card style, and the motion system>",
+ "libs":["<ids from the LIBRARIES list that the design truly needs, or []>"],
  "pages":[{"file":"index.html","name":"Home","title":"<page title, 30-60 characters>","description":"<120-155 characters from real facts>","purpose":"<one sentence>","sections":["<role: layout idea: the real content that goes in it, taken from the brief>", "..."],"images":["<asset paths from the list that fit this page>"]}]}
-Rules: build exactly the client's chosen pages in their order, named as the client named them (file names from the page names: about.html, services.html; the home page is index.html). Each page has 3 to 6 sections, each with one idea. Use only facts from the brief; where a fact is missing, plan the section without it or leave it out; invent nothing. The first screen of the home page holds the church name, the town, one hard fact and one main action. Match the reference's section ORDER and rhythm where it fits a church.`;
+Rules: build exactly the client's chosen pages in their order, named as the client named them (file names from the page names: about.html, services.html; the home page is index.html). Each page has 3 to 6 sections, each with one idea. Use only facts from the brief; where a fact is missing, plan the section without it or leave it out; invent nothing. The first screen of the home page holds the church name, the town, one hard fact and one main action. Match the reference's section ORDER and rhythm where it fits a church. Choose libraries only for what the reference really does that plain CSS and the built-in script cannot (a carousel, scroll-linked sequences, smooth scrolling): an unnecessary library is a fault. Avoid the generic AI look: no repeated identical card grids, no gradient text, no glowing effects, no floating decorative blobs or icons, no oversized rounded corners and soft shadows everywhere; every section gets its own composition and a clear purpose.`;
 
 const FOUNDATION_TASK = `Write the SHARED foundation of the website from the plan. Output ONLY these files, each in the file format:
 - css/style.css: the complete design system (the client's accent colour is given in the brief as 'Brand colour': use exactly that value as the accent/primary custom property, derive lighter and darker shades from it, and make every piece of text and every icon pass 4.5:1 contrast against the background it sits on, ESPECIALLY the header links both over the hero and once the header turns solid) and all shared and page styles for every section kind in the plan: custom properties for colours, fonts, radii, spacing and motion; layout; header and footer; buttons; cards; forms; the motion system classes (data-reveal variants, hero load sequence, header behaviour, hover states) and the responsive rules for 360, 768, 1024 and 1440 pixels. No comments, no unused CSS.
@@ -51,7 +56,7 @@ const PAGE_TASK = `Write ONE page of the website. Output ONLY one file in the fi
 
 async function jsonOf(text: string): Promise<Plan | null> {
   const a = text.indexOf("{"), b = text.lastIndexOf("}"); if (a < 0 || b <= a) return null;
-  try { const j = JSON.parse(text.slice(a, b + 1)) as { design?: string; pages?: PlanPage[] }; if (!Array.isArray(j.pages) || !j.pages.length) return null; return { design: String(j.design ?? ""), pages: j.pages }; } catch { return null; }
+  try { const j = JSON.parse(text.slice(a, b + 1)) as { design?: string; pages?: PlanPage[]; libs?: string[] }; if (!Array.isArray(j.pages) || !j.pages.length) return null; return { design: String(j.design ?? ""), pages: j.pages, libs: Array.isArray(j.libs) ? j.libs : [] }; } catch { return null; }
 }
 const fallbackPlan = (brief: Brief): Plan => ({ design: "A clean, modern church website with a strong hero, generous spacing and a single accent colour.", pages: (brief.pages?.length ? brief.pages : ["Home", "About", "Services", "Contact"]).slice(0, 12).map((n, i) => ({ file: i === 0 ? "index.html" : `${slug(n)}.html`, name: n, title: `${n} | ${brief.name}`.slice(0, 60), description: `${n} at ${brief.name}${brief.address ? `, ${brief.address}` : ""}.`.slice(0, 155), purpose: n, sections: [] })) });
 
@@ -84,7 +89,7 @@ Brand colour (use exactly as the accent): ${brief.color}`;
   step("Planning the pages and the design…");
   let plan: Plan | null = null;
   try {
-    const user = `REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.facts || "(no design facts could be read; rely on the picture and the name)"}\n${intel.cover ? "The reference's cover picture is attached: look at its style." : ""}\n\nCLIENT BRIEF\n${factText}\n\nPICTURE ASSETS (use only these paths):\n${assetList}\n\nReturn the JSON plan now.`;
+    const user = `REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.facts || "(no design facts could be read; rely on the picture and the name)"}\n${intel.cover ? "The reference's cover picture is attached: look at its style." : ""}\n\nCLIENT BRIEF\n${factText}\n\nPICTURE ASSETS (use only these paths):\n${assetList}\n\nLIBRARIES YOU MAY CHOOSE (each is added to the site as a local file):\n${catalogText()}\n\nReturn the JSON plan now.`;
     const r = await askRetry({ system: PLAN_SYSTEM, messages: [{ role: "user", content: user, ...(intel.cover ? { images: [intel.cover] } : {}) }], maxTokens: 9000, timeoutMs: 150_000 });
     plan = await jsonOf(r.text);
   } catch (e) { notes.push(`The design plan could not be made by the AI (${(e as Error).message.slice(0, 80)}), so a standard plan was used.`); }
@@ -94,9 +99,16 @@ Brand colour (use exactly as the accent): ${brief.color}`;
   const pages: PlanPage[] = wanted.map((name, i) => { const hit = plan!.pages.find((p) => p.name.toLowerCase() === name.toLowerCase()) ?? plan!.pages[i]; const f = i === 0 ? "index.html" : `${slug(name)}.html`; return { file: f, name, title: (hit?.title || `${name} | ${brief.name}`).slice(0, 70), description: (hit?.description || `${name} at ${brief.name}.`).slice(0, 160), purpose: hit?.purpose ?? name, sections: hit?.sections ?? [], images: hit?.images }; });
   const planText = `DESIGN DIRECTION\n${plan.design}\n\nPAGES\n${pages.map((p) => `- ${p.file} (${p.name}): ${p.purpose}\n${p.sections.map((s) => `    * ${s}`).join("\n")}`).join("\n")}`;
 
+  // 2b) the libraries the design needs, downloaded into the draft (nothing is loaded from outside)
+  const chosen = pickLibs(plan.libs);
+  const vend = chosen.length ? await vendorLibs(chosen) : { files: [] as DraftFile[], used: [], notes: [] as string[] };
+  files.push(...vend.files); notes.push(...vend.notes);
+  const libText = vend.used.length ? `LIBRARIES ALREADY LOADED before js/main.js (use these globals; keep content visible if one fails to load):\n${vend.used.map((l) => `- ${l.name}: window.${l.global}. ${l.usage}`).join("\n")}\nUse each one for what it is for; write the rest in plain CSS and JavaScript.` : "NO LIBRARIES are loaded: write the motion and interaction in plain CSS and JavaScript.";
+  if (vend.used.length) notes.push(`Libraries added from the design research: ${vend.used.map((l) => l.name).join(", ")}.`);
+
   // 3) foundation
   step("Writing the shared design, header, footer and motion…");
-  const found = await askRetry({ system: MASTER_SYSTEM, messages: [{ role: "user", content: `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nPICTURE ASSETS\n${assetList}\n\nPAGE FILES THE MENU LINKS TO: ${pages.map((p) => `${p.file} (${p.name})`).join(", ")}\n\n${FOUNDATION_TASK}` }], maxTokens: 30000, timeoutMs: 240_000 });
+  const found = await askRetry({ system: MASTER_SYSTEM, messages: [{ role: "user", content: `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nPICTURE ASSETS\n${assetList}\n\n${libText}\n\nPAGE FILES THE MENU LINKS TO: ${pages.map((p) => `${p.file} (${p.name})`).join(", ")}\n\n${FOUNDATION_TASK}` }], maxTokens: 30000, timeoutMs: 240_000 });
   const base = parseFiles(found.text); const get = (p: string) => base.find((f) => f.path === p)?.content ?? "";
   const css = get("css/style.css"), js = get("js/main.js"), head = get("_head.html"), header = get("_header.html"), footer = get("_footer.html");
   if (css.length < 400 || header.length < 40) throw new Error("The AI did not return a usable design. Try again.");
@@ -121,22 +133,27 @@ Brand colour (use exactly as the accent): ${brief.color}`;
 
   // 5) assemble
   step("Assembling and checking…");
+  const vt = vendorTags(vend.files);
   for (const p of pages) {
     const w = written.get(p.file); if (!w) continue;
     const pageCss = w.css ? `css/${p.file.replace(/\.html?$/, "")}.css` : ""; if (pageCss) files.push({ path: pageCss, content: w.css });
     const nav = pages.filter((q) => written.has(q.file)).map((q) => `<li><a href="${q.file}"${q.file === p.file ? ' aria-current="page"' : ""}>${esc(q.name)}</a></li>`).join("");
-    const html = `<!doctype html>\n<html lang="${esc((brief.language || "en").slice(0, 2).toLowerCase())}">\n<head>\n<meta charset="utf-8">\n<title>${esc(p.title)}</title>\n<meta name="description" content="${esc(p.description)}">\n${head}${pageCss ? `\n<link rel="stylesheet" href="${pageCss}">` : ""}\n</head>\n<body>\n<a class="skip-link" href="#main">Skip to content</a>\n${header.replace("{{NAV}}", nav)}\n<main id="main">\n${w.html}\n</main>\n${footer}\n<script src="js/main.js"></script>\n</body>\n</html>\n`;
+    const html = `<!doctype html>\n<html lang="${esc((brief.language || "en").slice(0, 2).toLowerCase())}">\n<head>\n<meta charset="utf-8">\n<title>${esc(p.title)}</title>\n<meta name="description" content="${esc(p.description)}">\n${head}${vt.head ? "\n" + vt.head : ""}${pageCss ? `\n<link rel="stylesheet" href="${pageCss}">` : ""}\n</head>\n<body>\n<a class="skip-link" href="#main">Skip to content</a>\n${header.replace("{{NAV}}", nav)}\n<main id="main">\n${w.html}\n</main>\n${footer}\n${vt.body ? vt.body + "\n" : ""}<script src="js/main.js"></script>\n</body>\n</html>\n`;
     files.push({ path: p.file, content: html });
   }
-  const textFiles = files.filter((f) => !f.b64); const ok = checkFiles(textFiles.map((f) => ({ path: f.path, content: f.content })));
+  const textFiles = files.filter((f) => !f.b64 && !/^(js|css)\/vendor\//.test(f.path)); const ok = checkFiles(textFiles.map((f) => ({ path: f.path, content: f.content })));
   if (!ok.ok) throw new Error(`The AI's site could not be used: ${ok.error}`);
   let out = relinkDead(files).files;
-  // the client's colour is the accent: if the AI chose another main colour, the client's replaces it
-  if (/^#[0-9a-f]{6}$/i.test(brief.color ?? "") && !out.some((f) => !f.b64 && /.css$/i.test(f.path) && f.content.toLowerCase().includes((brief.color as string).toLowerCase()))) { const r = recolorSite(out, brief.color as string); out = r.files; if (r.notes.length) notes.push("The AI used a different main colour, so yours replaced it."); }
+  // the client's colour is the accent, even when the AI chose a different main colour
+  if (/^#[0-9a-f]{6}$/i.test(brief.color ?? "")) { const b = enforceBrand(out, brief.color); out = b.files; notes.push(...b.notes); }
   // a picture a page names that is not one of the assets is pointed at an asset that fits, never left broken
   const imgs = assets.filter((a) => /\.(jpe?g|png|webp)$/i.test(a.path)).map((a) => a.path); let fixedImg = 0;
   if (imgs.length) out = out.map((f) => { if (f.b64 || !/\.html$/i.test(f.path)) return f; let i = 0; const h = f.content.replace(/(<img\b[^>]*?\ssrc=)(["'])([^"']+)\2/gi, (m, pre: string, q: string, v: string) => { if (/^(https?:|data:|\/\/)/i.test(v) || files.some((x) => x.path === v.replace(/^\.?\//, ""))) return m; fixedImg++; return `${pre}${q}${imgs[i++ % imgs.length]}${q}`; }); return h === f.content ? f : { ...f, content: h }; });
   if (fixedImg) notes.push(`${fixedImg} picture reference(s) pointed at files that do not exist and were pointed at your pictures instead.`);
+  // every contact link is the client's own, never a placeholder the model invented
+  { const c = bindContacts(out, brief); out = c.files; notes.push(...c.notes); }
   const missing = pages.filter((p) => !written.has(p.file)).map((p) => p.name); if (missing.length) notes.push(`These pages could not be written: ${missing.join(", ")}.`);
+  // last, the facts a model cannot be trusted with: the brand colour, contrast and the client's contact links
+  for (const c of probeSite(out, brief)) if (c.status === "fail" || (c.status === "warn" && ["brand", "contrast", "contacts"].includes(c.id))) notes.push(`${c.label}: ${c.detail}`);
   return { files: out, notes, plan: { pages, design: plan.design } };
 }

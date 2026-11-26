@@ -1,0 +1,21 @@
+# The 9-step workflow: what the code does today
+
+Status: **Done**, **Partial**, **Missing**. Checked against the code and tests on 2026-11-26.
+
+| # | Step of the workflow | Status | What exists | What is missing |
+|---|---|---|---|---|
+| 1 | Reference selection and analysis | Partial | Choose any reference in the gallery; real fonts, colours, sizes, radii, widths and section order are read from its live page; the model also sees its cover picture. | A box to paste any reference URL. The reference is never rendered, so its animation, interactions and phone layout are not analysed. Only one picture of it reaches the model. |
+| 2 | AI design research (repos, libraries, tools) | Partial | 21 skill layers condensed from the design repositories (`skills.ts`); a catalog of 6 pinned MIT-style libraries (GSAP, ScrollTrigger, Lenis, Swiper, AOS, GLightbox) the plan chooses from and the CMS downloads into the site (`techcatalog.ts`). | Live research of GitHub at build time (the repositories are studied once and condensed, not searched per site). Bootstrap and Tailwind are not offered: they need a build step the CMS does not have. |
+| 3 | Content understanding and adaptation | Done | The form, the old-website reader, the plan from the brief, per-section content, missing-facts rules. | |
+| 4 | Design skill integration | Done | All skill layers in one cached system prompt; one shared foundation (styles, script, header, footer) so every page matches. | |
+| 5 | Anti-AI-slop system | Partial | Rules in the prompts; photo safety filter; **new:** ten "AI look" checks (gradient text, glows, gradients, floating shapes, over-rounding, shadows everywhere, one card grid repeated, pills above headings, emoji icons, icon circles). | The checks only warn. There is no automatic "fix what the checks found" pass. |
+| 6 | Website generation and development | Done | A working multi-page site: plan, foundation, pages, menu, links, forms and contact links bound to the client's details (`contactbind.ts`). | "As close as practical" depends on only seeing the cover picture. |
+| 7 | Images and visual assets | Partial | The client's photos first, then church-safe free online photos with credits; picture AI exists in the editor. | The fresh build does not generate original images, and does not resize, crop or convert pictures. |
+| 8 | Responsive design | Partial | Prompt rules for 360 to 1440; a rendered check at phone, tablet and desktop widths with screenshots (`rendercheck.ts`). | The rendered check needs Chrome or Edge on the machine, so it does not run on Vercel hosting. |
+| 9 | Testing and quality assurance | Partial | File checks, rendered check (overflow, contrast, broken pictures, console errors), contact and brand checks, 13 automated tests in the repo. | No automatic fix loop; no comparison of the finished site with the reference; no performance or accessibility score (Lighthouse). |
+
+## The four things that would close most of the gap
+1. **A fix loop:** after the checks, one AI pass that receives the failed checks (and screenshots) and corrects only those files, then re-checks, at most twice.
+2. **Compare with the reference:** render the reference and the new site, give both screenshots to the model, list the visual differences, feed them into the fix loop.
+3. **Paste-a-URL reference** (public sites), with the same analysis.
+4. **Image step:** resize and convert pictures, and let the build generate original images where no good photo exists.

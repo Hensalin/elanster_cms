@@ -6,6 +6,9 @@ import { referenceBlock, type Analysis } from "./inspiration";
 import { findStockPhotos } from "./stockphotos";
 import { detectFromFiles, detectReferenceDesign } from "./refdesign";
 import { completeSite } from "./sitecomplete";
+import { bindContacts } from "./contactbind";
+import { enforceBrand } from "./brand";
+import { probeSite } from "./sitecheck";
 import type { Ref } from "./framerrefs";
 import type { DraftFile } from "@/db/schema";
 
@@ -50,7 +53,12 @@ export async function buildFromReference(d: z.infer<typeof buildBody>, ref: Ref,
   const generated = await generateSite(md, undefined, MASTER_SYSTEM);
   // The AI often stops after a few pages: the pages the client chose that are missing are written afterwards, and links and menu names are put right.
   const done = await completeSite(generated, d.brief, { existing: d.existing });
-  return { files: [...done.files.map((f): DraftFile => ({ path: f.path, content: f.content })), ...assets], promptMd: md, notes: done.notes };
+  let files: DraftFile[] = [...done.files.map((f): DraftFile => ({ path: f.path, content: f.content })), ...assets];
+  const extra: string[] = [];
+  if (/^#[0-9a-f]{6}$/i.test(d.brief.color ?? "")) { const b = enforceBrand(files, d.brief.color); files = b.files; extra.push(...b.notes); }
+  { const c = bindContacts(files, d.brief); files = c.files; extra.push(...c.notes); }
+  for (const c of probeSite(files, d.brief)) if (c.status === "fail" || (c.status === "warn" && ["brand", "contrast", "contacts"].includes(c.id))) extra.push(`${c.label}: ${c.detail}`);
+  return { files, promptMd: md, notes: [...notes, ...done.notes, ...extra] };
 }
 
 /** The previous PROMPT.md for the same input (not sent anywhere): used only to measure the master prompt's savings. */

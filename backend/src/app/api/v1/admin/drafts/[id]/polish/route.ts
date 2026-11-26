@@ -8,6 +8,7 @@ import { commitDraft } from "@/lib/drafthistory";
 import { draftFields } from "@/lib/draftfields";
 import { makeResponsive, rewriteAttributes, rewriteTexts, varyRepeats } from "@/lib/clonerewrite";
 import { brandSwap, relinkDead, removeInventedStats, tidyMenu } from "@/lib/clonebrand";
+import { bindContacts } from "@/lib/contactbind";
 import { probeSite } from "@/lib/sitecheck";
 import { hit } from "@/lib/ratelimit";
 
@@ -18,8 +19,8 @@ const find = async (id: string) => (await db.select().from(schema.siteDrafts).wh
 /** The full check: facts counted from the draft's own files (pages, links, pictures, phones, animation, leftovers). No AI, no tokens. */
 export const GET = admin<Ctx>(async (_r, c) => {
   const d = await find((await c.params).id); if (!d) return fail("Not found", 404);
-  const checks = probeSite(d.files as DraftFile[]);
-  return json({ checks, hasBrief: briefSchema.safeParse((d.source as { brief?: unknown }).brief).success });
+  const files = d.files as DraftFile[]; const b = briefSchema.safeParse((d.source as { brief?: unknown }).brief);
+  return json({ checks: probeSite(files, b.success ? b.data : undefined), hasBrief: b.success });
 }, { superOnly: true });
 
 /** Fixes what a check can fix without rebuilding the site: every text is checked against the client's brief (wrong or invented facts and template wording are
@@ -41,8 +42,9 @@ export const POST = admin<Ctx>(async (_r, c, user) => {
     const ref = (cur.source as { reference?: { name?: string; creator?: string | null } }).reference;
     cur2 = brandSwap(cur2, brief.data, { refName: ref?.name, creator: ref?.creator ?? undefined, keepLogo: true }).files;
     cur2 = relinkDead(tidyMenu(removeInventedStats(cur2, brief.data).files).files).files;
+    cur2 = bindContacts(cur2, brief.data).files;
     const r = makeResponsive(cur2);
     await commitDraft(cur, r.files, "Full check: texts, repeats, menu and phones", {});
-    return json({ ok: true, files: r.files, textFields: draftFields(r.files), changedTexts: t.changed + varied, texts: t.texts, checks: probeSite(r.files) });
+    return json({ ok: true, files: r.files, textFields: draftFields(r.files), changedTexts: t.changed + varied, texts: t.texts, checks: probeSite(r.files, brief.data) });
   } catch (e) { return fail((e as Error).message, 502); }
 }, { superOnly: true });

@@ -1,22 +1,28 @@
 import { parseDocument } from "htmlparser2";
 import type { AnyNode, Element } from "domhandler";
+import type { z } from "zod";
 import type { DraftFile } from "@/db/schema";
+import type { briefSchema } from "./aibrief";
 import { htmlPages, resolveLink } from "./pagemanager";
 import { imageSlots } from "./draftassets";
 import { missingFiles } from "./clonerepair";
+import { brandCheck, contrastIssues } from "./brand";
+import { contactCheck } from "./contactbind";
+import { designChecks } from "./designcheck";
 
 /* The full check ("probe") of a draft: facts counted from its own files, no AI and no tokens. It answers the questions a client asks before publishing:
-   does every page have its basics, do all links work, does it work on a phone, is it alive (animation), and is anything left over from a template.
-   Each line says ok, warn or fail and says what to do about it. */
+   does every page have its basics, do all links work, does it work on a phone, is it alive (animation), is the client's brand actually used, is the
+   text readable, do the phones and emails belong to the client, and is anything left over from a template. Each line says ok, warn or fail and what to do. */
 
-export type Check = { id: string; group: "Pages" | "Links and pictures" | "Phones" | "Animation" | "Content"; status: "ok" | "warn" | "fail"; label: string; detail: string };
+type Brief = z.infer<typeof briefSchema>;
+export type Check = { id: string; group: "Pages" | "Links and pictures" | "Phones" | "Animation" | "Content" | "Design" | "Rendered"; status: "ok" | "warn" | "fail"; label: string; detail: string };
 const isEl = (n: AnyNode): n is Element => n.type === "tag";
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const all = (n: AnyNode[], name: string, out: Element[] = []): Element[] => { for (const c of n) { if (!isEl(c)) continue; if (c.name === name) out.push(c); all(c.children, name, out); } return out; };
 const textOf = (n: AnyNode): string => (n.type === "text" ? (n as unknown as { data: string }).data : isEl(n) && !/^(script|style|svg)$/.test(n.name) ? n.children.map(textOf).join(" ") : "");
 const list = (a: string[], n = 4) => a.slice(0, n).join(", ") + (a.length > n ? ` and ${a.length - n} more` : "");
 
-export function probeSite(files: DraftFile[]): Check[] {
+export function probeSite(files: DraftFile[], brief?: Partial<Pick<Brief, "color" | "phone" | "email" | "whatsapp" | "address" | "social">>): Check[] {
   const out: Check[] = []; const pages = htmlPages(files); const have = new Set(files.map((f) => f.path));
   const add = (id: string, group: Check["group"], status: Check["status"], label: string, detail: string) => out.push({ id, group, status, label, detail });
   const docs = pages.map((f) => ({ f, doc: parseDocument(f.content) }));
@@ -80,5 +86,13 @@ export function probeSite(files: DraftFile[]): Check[] {
   add("template", "Content", template.length ? "fail" : "ok", "Nothing left from a template", template.length ? `Template wording found on ${list(template)}.` : "No template wording found.");
   const slop = body.filter((b) => /(welcome to|elevate your|unlock the|seamless|journey of|in today's fast)/i.test(b.text)).map((b) => b.f.path);
   add("slop", "Content", slop.length ? "warn" : "ok", "Plain wording", slop.length ? `Stock phrases on ${list(slop)}. “Full check and polish” rewrites them.` : "No stock phrases found.");
+
+  // Design and contact: the client's colour is actually used, obvious contrast mistakes, and no reference phone/email/social left behind.
+  if (brief?.color) { const b = brandCheck(files, brief.color); add("brand", "Design", b.status, "Brand colour", b.detail); }
+  const contrast = contrastIssues(files);
+  add("contrast", "Design", contrast.length ? "warn" : "ok", "Text contrast",
+    contrast.length ? `${contrast.length} rule(s) put text below the readable contrast (${list(contrast.map((c) => `${c.selector} ${c.ratio}:1`), 3)}). Light text on a light surface or dark on dark is the usual cause.` : "No obvious low-contrast text colours were found in the styles.");
+  if (brief) { const c = contactCheck(files, brief); add("contacts", "Content", c.status, "Contact links are yours", c.detail); }
+  out.push(...designChecks(files));   // the "AI look" signs: gradient text, glows, floating shapes, one card grid repeated, pills above headings, emoji icons
   return out;
 }

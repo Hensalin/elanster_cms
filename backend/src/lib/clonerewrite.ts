@@ -7,8 +7,9 @@ import type { briefSchema } from "./aibrief";
 import { ANTI_SLOP, COPY, PAIN_POINTS, SEO_PERF, TYPOGRAPHY } from "./skills";
 import { applyDraftEdits, draftFields } from "./draftfields";
 import { imageSlots, replaceImage } from "./draftassets";
-import { readThemeVars, setThemeVars } from "./theme";
-import { addMotion, brandSwap, recolorSite, relinkDead, removeInventedStats, tidyMenu } from "./clonebrand";
+import { addMotion, brandSwap, relinkDead, removeInventedStats, tidyMenu } from "./clonebrand";
+import { bindContacts } from "./contactbind";
+import { enforceBrand } from "./brand";
 import { findStockPhotos } from "./stockphotos";
 import { deletePage, duplicatePage, homePath, listPages, relabelMenu, reorderPages, setMenu, setStatus, slugFrom, slugOf, updatePage } from "./pagemanager";
 
@@ -80,7 +81,7 @@ async function planPages(files: DraftFile[], wanted: string[], notes: string[]):
   const user = `WANTED PAGES (in order): ${names.join(", ")}\n\nCOPIED PAGES:\n${list.map((p) => JSON.stringify({ file: p.path, title: p.title, heading: p.h1, sections: p.sections, inMenu: p.inNav })).join("\n")}\n\nReturn the JSON now.`;
   let plan: { name: string; from: string }[] = [];
   try {
-    const r = await askAI({ system: PLAN_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 2000, timeoutMs: 60_000 });
+    const r = await askAI({ system: PLAN_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 2000, timeoutMs: 60_000, tier: "small" });
     const j = JSON.parse(r.text.slice(r.text.indexOf("{"), r.text.lastIndexOf("}") + 1)) as { pages?: { name?: unknown; from?: unknown }[] };
     plan = (j.pages ?? []).filter((x): x is { name: string; from: string } => typeof x.name === "string" && typeof x.from === "string" && list.some((p) => p.path === x.from)).slice(0, 12);
   } catch { notes.push("The pages could not be matched to yours automatically, so the reference's own pages were kept. Use the Pages tab to add, rename or remove pages."); return { files: cur, source: src }; }
@@ -130,7 +131,7 @@ export async function varyRepeats(files: DraftFile[], brief: Brief, existing = "
   if (!hits.length) return { files, varied: 0 };
   const batch = hits.slice(0, 120);
   const user = `CLIENT BRIEF\n${facts(brief, existing)}\n\nITEMS (id, page, heading of the item, the repeated sentence):\n${batch.map((h) => JSON.stringify({ id: h.id, page: h.file, heading: h.heading || "(none)", text: h.text })).join("\n")}\n\nReturn the JSON object now.`;
-  const r = await askAI({ system: VARY_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 8000, timeoutMs: 120_000 });
+  const r = await askAI({ system: VARY_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 8000, timeoutMs: 120_000, tier: "small" });
   const got = parseJson(r.text); let varied = 0; const next = new Map(files.map((f) => [f.path, f.content] as const));
   for (const file of new Set(batch.map((h) => h.file))) {
     let html = next.get(file)!;
@@ -155,7 +156,7 @@ export async function rewriteAttributes(files: DraftFile[], brief: Brief, existi
   for (const f of files) { if (f.b64 || !/\.html?$/i.test(f.path)) continue; for (const m of f.content.matchAll(RE)) { const k = `${m[2].toLowerCase()}|${m[4]}`; if (!skip(m[4]) && !seen.has(k)) seen.set(k, { id: String(++n), attr: m[2].toLowerCase(), text: m[4] }); } for (const m of f.content.matchAll(VAL)) { const k = `value|${m[2]}`; if (!skip(m[2]) && !seen.has(k)) seen.set(k, { id: String(++n), attr: "value", text: m[2] }); } }
   const items = [...seen.values()].slice(0, 160); if (!items.length) return { files, changed: 0 };
   const user = `CLIENT BRIEF\n${facts(brief, existing)}\n\nTEXTS (id, kind, text):\n${items.map((x) => JSON.stringify({ id: x.id, kind: x.attr, text: x.text })).join("\n")}\n\nReturn the JSON object now.`;
-  const r = await askAI({ system: ATTR_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 8000, timeoutMs: 120_000 }); const got = parseJson(r.text);
+  const r = await askAI({ system: ATTR_SYSTEM, messages: [{ role: "user", content: user }], maxTokens: 8000, timeoutMs: 120_000, tier: "small" }); const got = parseJson(r.text);
   const map = new Map(items.filter((x) => got[x.id] && got[x.id].length <= 200 && got[x.id] !== x.text).map((x) => [`${x.attr}|${x.text}`, got[x.id].replace(/"/g, "&quot;").replace(/</g, "&lt;")] as const)); let changed = 0;
   const out = files.map((f) => { if (f.b64 || !/\.html?$/i.test(f.path)) return f; const html = f.content.replace(RE, (m, sp: string, a: string, eq: string, v: string) => { const t = map.get(`${a.toLowerCase()}|${v}`); if (!t) return m; changed++; return `${sp}${a}${eq}"${t}"`; }).replace(VAL, (m, pre: string, v: string) => { const t = map.get(`value|${v}`); if (!t) return m; changed++; return `${pre}"${t}"`; }); return html === f.content ? f : { ...f, content: html }; });
   return { files: out, changed };
@@ -249,15 +250,11 @@ export async function rewriteClone(files: DraftFile[], brief: Brief, o: { existi
   const kept = rest.length - report.pictures + (o.logo && logoSlot ? 1 : 0);
   if (kept > 0) report.notes.push(`${kept} picture(s) are the reference's own images, kept so the site looks complete. Replace them with your own photos before you publish (click a picture, or use Pages > pictures).`);
 
-  // 2b) the brand colour, only when the client asked for it: the reference's own main colour variable is overridden
-  if (o.color && /^#[0-9a-f]{6}$/i.test(o.color)) {
-    const names = Object.keys(readThemeVars(cur)).filter((n) => /primary|accent|brand/i.test(n) && !/(text|ink|bg|background|font|radius)/i.test(n));
-    const r = names.length ? setThemeVars(cur, Object.fromEntries(names.slice(0, 3).map((n) => [n, o.color!]))) : null;
-    if (r && r.ok) cur = r.files; else report.notes.push("The copied website does not keep its colours in named variables, so your brand colour was not applied. Change colours by clicking an element in the editor.");
-  }
+  // 2b) every phone, email, WhatsApp, social icon, map and form is the client's own, never the template maker's
+  { const c = bindContacts(cur, brief); cur = c.files; report.notes.push(...c.notes); }
 
-  // 2c) the client's colour, when they chose one
-  if (o.color) { const c = recolorSite(cur, o.color); cur = c.files; report.notes.push(...c.notes); }
+  // 2c) the client's colour is the site's main accent, even if the AI or the reference chose another
+  if (o.color) { const b = enforceBrand(cur, o.color); cur = b.files; report.notes.push(...b.notes); }
 
   o.onStep?.("Final checks…");
   // 3) phones

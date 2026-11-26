@@ -2,7 +2,19 @@
 
 A senior review of the whole flow as it stands. Evidence comes from your real draft (`dede410d…`, the Emanu copy), the other drafts in the database, timing runs on real demos (Emanu, Faith Community, Holy Church), and a read of the code. Nothing here was changed while writing it.
 
-**Verdict.** The idea works and the pieces are sound, but the product is not yet reliable. Three things make it unsafe to ship to clients as is: the copy leaves the reference's own phone, email and links in the page; the long-running work does not fit the hosting (Vercel); and there is no automated test suite, so every fix so far was checked by throwaway scripts that are not in the repo.
+**Verdict (as written).** The idea works and the pieces are sound, but the product is not yet reliable. Three things make it unsafe to ship to clients as is: the copy leaves the reference's own phone, email and links in the page; the long-running work does not fit the hosting (Vercel); and there is no automated test suite, so every fix so far was checked by throwaway scripts that are not in the repo.
+
+## Progress since this audit (26 Nov 2026)
+
+| Finding | Status now | What was actually done |
+| --- | --- | --- |
+| C1 — reference contacts | **Fixed** | Server-side `contactbind.ts` binds `tel:`, `mailto:`, WhatsApp, maps, socials, forms, visible contact text and JSON-LD from the brief, removes unsupplied social icons and fails a check when a reference contact survives. Wired into clone, fresh build, redesign and polish; covered by 5 tests. |
+| C4 — no tests | **Fixed** | `npm test` runs 9 tests in `backend/tests` (contact binding, brand colour, contrast). Lint, typecheck and production builds pass; lint still has unrelated legacy errors in other files. |
+| H8 — no rendered check | **Fixed where a browser exists** | `rendercheck.ts` serves the draft locally, opens it in headless Chrome/Edge at 390/768/1440 px through DevTools, checks sideways scrolling, computed text contrast, broken pictures, JS errors and blank pages, and returns screenshots. A "Rendered check" button is in Full check. Servers without a browser report "not available" instead of failing silently. |
+| Brand colour / dark-on-dark | **Fixed** | `brand.ts` parses colours, enforces the client's named variables and main accent, and checks contrast; wired into all build paths and the Full check. Covered by 4 tests. |
+| Provider failures | **Improved** | `ai.ts` prefers Claude when an Anthropic key is set, uses a smaller tier for small jobs, and falls back to the other configured provider on busy/quota/503. Anthropic with a real key has **not** been exercised end to end yet. |
+
+Still open from the original audit: C2 (serverless size/time limits), C3 (licence and creator-picture policy), H1 (CSS background pictures), H2 (heavy editor), H3 (silent automatic repair/fill), H4 (photo moderation), H5 (checkpoints and one structured plan), H6 (copyability score), H7 (text outside text nodes), H9 (external dependencies), and all M findings. The rendered check is on-demand, not automatic, so it does not slow down every draft load and does not pretend to work on hosting without a browser.
 
 ## 1. The flow today
 
@@ -25,7 +37,7 @@ A senior review of the whole flow as it stands. Evidence comes from your real dr
 **C3. Licensing and legal risk.** The tool copies a template's HTML, CSS, scripts, pictures and fonts (a purchased ThemeForest or Webflow template is licensed to the buyer, not to the agency's clients), and the typed demo address lets an admin copy any public site. Published drafts can contain the creator's pictures.
 *Fix:* a licence checkbox ("I own or bought this template for this client") stored with the draft; creator pictures replaced by default (client's photos, then safe online photos), never published as is; only references with a stated licence; an audit trail (who copied what, when).
 
-**C4. No automated tests in the repo.** `package.json` has no `test` script; the 60+ checks written during this work live in a temporary folder. The next change can break page management, the rewrite or the cleaner without anyone knowing.
+**C4. No automated tests in the repo (fixed — see progress above).** `package.json` has no `test` script; the 60+ checks written during this work live in a temporary folder. The next change can break page management, the rewrite or the cleaner without anyone knowing.
 *Fix:* move the scripts into `backend/tests` (Vitest), add fixtures (small fake reference sites), run them in CI before every deploy.
 
 ### High
@@ -51,7 +63,7 @@ A senior review of the whole flow as it stands. Evidence comes from your real dr
 **H7. Text outside normal text nodes is never rewritten.** Counters in `data-*` attributes, rotating text in scripts, structured data (JSON-LD), SVG text, `::before { content }` text, form messages written by scripts, and the alt text of images that are CSS backgrounds are all left as the reference wrote them.
 *Fix:* extend extraction to those places; regenerate JSON-LD from the brief; scan scripts for string literals that look like content.
 
-**H8. No rendered check.** Every "check" reads the files; none renders the site. Broken JavaScript, horizontal overflow, text that no longer fits, console errors and missing pictures are only found by a person.
+**H8. No rendered check (fixed where a browser exists — see progress above).** Every "check" reads the files; none renders the site. Broken JavaScript, horizontal overflow, text that no longer fits, console errors and missing pictures are only found by a person.
 *Fix:* a headless render (Playwright) at 390, 768 and 1440 pixels in the Full check: overflow, console errors, broken images, screenshots saved with the draft.
 
 **H9. The copy depends on the creator.** Platform scripts (Framer, Webflow) stay on the creator's servers, hotlinked fonts and some pictures remain external. If the creator removes a file, the client's site breaks.
