@@ -75,3 +75,17 @@ test("agent stops at the step limit", async () => {
     assert.equal(r.stopped, "steps"); assert.equal(s.bodies.length, 3);
   } finally { s.restore(); }
 });
+
+test("agent (OpenAI-style, e.g. Grok): tool calls are answered and pictures follow as a user message", async () => {
+  delete process.env.ANTHROPIC_API_KEY; delete process.env.GEMINI_API_KEY;
+  process.env.OPENAI_COMPAT_API_KEY = "t"; process.env.OPENAI_COMPAT_BASE_URL = "https://api.x.ai/v1/"; process.env.OPENAI_COMPAT_MODEL = "m"; process.env.AGENT_PROVIDER = "compat";
+  const s = stubFetch((_b, n) => n === 0
+    ? { choices: [{ message: { content: null, tool_calls: [{ id: "c1", function: { name: "look", arguments: "{\"w\":390}" } }] }, finish_reason: "tool_calls" }] }
+    : { choices: [{ message: { content: "looks fine" }, finish_reason: "stop" }] });
+  try {
+    const r = await runAgent({ system: "s", task: "t", maxSteps: 4, tools: [{ name: "look", description: "d", parameters: { type: "object", properties: {} }, run: async (a) => ({ text: `w=${a.w}`, images: [{ type: "image/png", b64: "AAAA" }] }) }] });
+    assert.equal(r.stopped, "done"); assert.equal(r.text, "looks fine");
+    const sent = JSON.stringify(s.bodies[1].messages);
+    assert.match(sent, /"role":"tool","tool_call_id":"c1","content":"w=390"/); assert.match(sent, /data:image\/png;base64,AAAA/);
+  } finally { s.restore(); delete process.env.AGENT_PROVIDER; delete process.env.OPENAI_COMPAT_API_KEY; }
+});

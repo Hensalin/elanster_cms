@@ -9,7 +9,13 @@ export type Tool = { name: string; description: string; parameters: { type: "obj
 export type AgentOptions = { system: string; task: string; images?: AIImage[]; tools: Tool[]; maxSteps?: number; maxTokens?: number; deadlineMs?: number; onStep?: (s: string) => void };
 export type AgentResult = { text: string; steps: number; calls: { name: string; args: Record<string, unknown> }[]; stopped: "done" | "steps" | "time" | "error"; error?: string };
 
-export const agentProvider = (): "anthropic" | "gemini" | null => chain().find((p): p is "anthropic" | "gemini" => p === "anthropic" || p === "gemini") ?? null;
+export const agentProvider = (): "anthropic" | "gemini" | "compat" | null => {
+  const c = chain();
+  // an OpenAI-style provider joins only when it is the one the person chose (AI_PROVIDER=compat) or the only one: tool support varies between free models
+  const chosen = process.env.AI_PROVIDER?.toLowerCase() === "compat" || process.env.AGENT_PROVIDER === "compat";
+  if (chosen && c.includes("compat")) return "compat";
+  return c.find((p): p is "anthropic" | "gemini" => p === "anthropic" || p === "gemini") ?? (c.includes("compat") ? "compat" : null);
+};
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function post(url: string, headers: Record<string, string>, body: unknown, service: string): Promise<unknown> {
@@ -79,6 +85,33 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
         results.push({ type: "tool_result", tool_use_id: u.id, content: [{ type: "text", text: r.text || "(done)" }, ...(r.images ?? []).map((i) => ({ type: "image", source: { type: "base64", media_type: i.type, data: i.b64 } }))] });
       }
       messages.push({ role: "user", content: results }); dropOldImagesAnthropic(messages);
+    }
+    return stop("steps", "", maxSteps);
+  }
+
+  if (prov === "compat") {
+    const base = process.env.OPENAI_COMPAT_BASE_URL!.replace(/\/+$/, ""); const model = process.env.OPENAI_COMPAT_MODEL!;
+    const messages: Json[] = [{ role: "system", content: o.system }, { role: "user", content: [...(o.images ?? []).map((i) => ({ type: "image_url", image_url: { url: `data:${i.type};base64,${i.b64}` } })), { type: "text", text: o.task }] }];
+    const tools = o.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
+    for (let step = 1; step <= maxSteps; step++) {
+      if (Date.now() > until) return stop("time", "", step - 1);
+      let j: { choices?: { message?: { content?: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] }; finish_reason?: string }[] };
+      try { j = (await post(`${base}/chat/completions`, { authorization: `Bearer ${process.env.OPENAI_COMPAT_API_KEY}` }, { model, max_tokens: maxTokens, messages, tools }, "The AI provider")) as typeof j; }
+      catch (e) { return stop("error", "", step - 1, (e as Error).message); }
+      const msg = j.choices?.[0]?.message; const tcs = msg?.tool_calls ?? [];
+      if (!tcs.length) return stop("done", msg?.content ?? "", step);
+      messages.push({ role: "assistant", content: msg?.content ?? null, tool_calls: tcs });
+      const pics: Json[] = [];
+      for (const tc of tcs) {
+        let args: Record<string, unknown> = {}; try { args = JSON.parse(tc.function.arguments || "{}"); } catch { /* the tool will say what is missing */ }
+        o.onStep?.(`Agent step ${step}: ${tc.function.name}`);
+        const r = await run(tc.function.name, args);
+        messages.push({ role: "tool", tool_call_id: tc.id, content: r.text || "(done)" });
+        for (const i of r.images ?? []) pics.push({ type: "image_url", image_url: { url: `data:${i.type};base64,${i.b64}` } });
+      }
+      // OpenAI-style tool messages carry text only, so pictures follow as a user message; older ones are dropped
+      for (const m of messages) if (m.role === "user" && m.pictures) m.content = "(an earlier picture was removed)";
+      if (pics.length) messages.push({ role: "user", pictures: true, content: [{ type: "text", text: "The picture(s) from the tool result:" }, ...pics] });
     }
     return stop("steps", "", maxSteps);
   }
