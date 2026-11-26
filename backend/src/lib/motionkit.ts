@@ -9,7 +9,7 @@ import type { DraftFile } from "@/db/schema";
 
 export type KitModule = { id: string; use: string; doc: string; js: string; css: string };
 
-const BASE_JS = String.raw`var d=document,rm=matchMedia('(prefers-reduced-motion: reduce)').matches,io=function(fn,o){return 'IntersectionObserver' in window?new IntersectionObserver(fn,o):null;},each=function(sel,fn,root){[].slice.call((root||d).querySelectorAll(sel)).forEach(fn);};`;
+const BASE_JS = String.raw`var d=document,rm=matchMedia('(prefers-reduced-motion: reduce)').matches,io=function(fn,o){return 'IntersectionObserver' in window?new IntersectionObserver(fn,o):null;},each=function(sel,fn,root){[].slice.call((root||d).querySelectorAll(sel)).forEach(fn);},whenShown=function(el,fn){var seen=false,panel=el.closest?el.closest('[data-step-panel]'):null,o=io(function(es){es.forEach(function(e){if(e.isIntersecting&&!seen){seen=true;fn(el);if(!panel)o.unobserve(el);}});},{threshold:.35});if(o)o.observe(el);else fn(el);if(panel&&'MutationObserver' in window){var was=panel.classList.contains('is-active');new MutationObserver(function(){var now=panel.classList.contains('is-active');if(now&&!was){seen=true;fn(el);}was=now;}).observe(panel,{attributes:true,attributeFilter:['class']});}};`;
 
 export const KIT: KitModule[] = [
   { id: "reveal", use: "elements that rise, fade or slide in once as they scroll into view",
@@ -71,6 +71,61 @@ export const KIT: KitModule[] = [
     doc: `data-header on the <header>; the script adds .is-scrolled after 8px of scrolling. Style .is-scrolled yourself.`,
     js: String.raw`function header(){var h=d.querySelector('[data-header]');if(!h)return;function f(){h.classList.toggle('is-scrolled',scrollY>8);}addEventListener('scroll',f,{passive:true});f();}`,
     css: "" },
+  { id: "typing", use: "a chat that types out: a question appears, then the answer is typed (the Accrue 'Ask anything' screen); replays when its step becomes active",
+    doc: `<div class="ui-chat" data-typing><p data-type="user">The question</p><p data-type="bot">The answer, typed out letter by letter.</p></div>. Messages show one after another; a "bot" message types. Without JavaScript all messages show.`,
+    js: String.raw`function typing(){each('[data-typing]',function(root){var msgs=[].slice.call(root.querySelectorAll('[data-type]'));if(!msgs.length||rm)return;msgs.forEach(function(m){m.setAttribute('data-full',m.textContent);});var token=0;function reset(){msgs.forEach(function(m){m.classList.remove('is-typing');m.textContent=m.getAttribute('data-full');m.hidden=true;});}reset();function play(){var t=++token,i=0;reset();(function next(){if(t!==token||i>=msgs.length)return;var m=msgs[i++];m.hidden=false;var full=m.getAttribute('data-full');if(m.getAttribute('data-type')==='bot'){m.textContent='';m.classList.add('is-typing');var k=0;(function tick(){if(t!==token)return;k+=2;m.textContent=full.slice(0,k);if(k<full.length)setTimeout(tick,22);else{m.classList.remove('is-typing');setTimeout(next,500);}})();}else setTimeout(next,700);})();}whenShown(root,play);});}`,
+    css: String.raw`[data-type]{max-width:82%;margin:0 0 10px;padding:10px 14px;border-radius:14px;font-size:.92rem;line-height:1.5}
+[data-type=user]{margin-left:auto;background:var(--ink,#111);color:var(--bg,#fff)}
+[data-type=bot]{background:var(--bg-alt,#f4f4f5);color:var(--ink,#111)}
+[data-type][hidden]{display:none}[data-type].is-typing::after{content:"|";margin-left:1px;opacity:.6}` },
+  { id: "flow", use: "a workflow graph that runs: nodes switch on one after another and the connecting lines move (the Accrue 'Flow automation' screen); replays when its step becomes active",
+    doc: `<div class="ui-flow" data-flow><div data-flow-node>Trigger</div><svg><path data-flow-line d="M0 10H60"/></svg><div data-flow-node class="is-core">Action</div>...</div>. Nodes light in order; each line after a node animates. Give every node and line the attribute; order in the page is the order they run. Without JavaScript all nodes show.`,
+    js: String.raw`function flow(){each('[data-flow]',function(root){var nodes=[].slice.call(root.querySelectorAll('[data-flow-node]')),lines=[].slice.call(root.querySelectorAll('[data-flow-line]'));if(!nodes.length||rm)return;var token=0;function play(){var t=++token,i=0;nodes.forEach(function(n){n.classList.remove('is-on');});lines.forEach(function(l){l.classList.remove('is-live');});(function step(){if(t!==token||!root.isConnected)return;if(i<nodes.length){nodes[i].classList.add('is-on');if(lines[i])lines[i].classList.add('is-live');i++;setTimeout(step,650);}else setTimeout(play,3000);})();}root.classList.add('is-armed');whenShown(root,play);});}`,
+    css: String.raw`.js [data-flow].is-armed [data-flow-node]{opacity:.45;transition:opacity .4s,background .4s,color .4s}
+.js [data-flow].is-armed [data-flow-node].is-on{opacity:1}
+[data-flow-node]{border:1px solid var(--line,#ddd);border-radius:var(--radius,8px);padding:10px 14px;background:var(--bg,#fff);font-size:.85rem}
+[data-flow-node].is-core.is-on{background:var(--ink,#111);color:var(--bg,#fff);border-color:var(--ink,#111)}
+[data-flow-line]{fill:none;stroke:var(--muted,#888);stroke-width:1.5;stroke-dasharray:4 4;opacity:.45}
+[data-flow-line].is-live{opacity:1;stroke:var(--ink,#111);animation:kit-dash 1s linear infinite}
+@keyframes kit-dash{to{stroke-dashoffset:-16}}
+@media (prefers-reduced-motion:reduce){[data-flow-line].is-live{animation:none}}` },
+  { id: "spark", use: "a small line chart that draws itself (inside stat cards)",
+    doc: `<span data-spark="3,5,4,8,7,10"></span> (the numbers are the points; colour is the text colour; size the span with CSS, e.g. width 100px, height 28px). The line draws once when seen.`,
+    js: String.raw`function spark(){each('[data-spark]',function(el){var pts=(el.getAttribute('data-spark')||'').split(',').map(Number).filter(function(n){return !isNaN(n);});if(pts.length<2||el.getAttribute('data-ready'))return;el.setAttribute('data-ready','1');var w=100,h=28,mn=Math.min.apply(null,pts),mx=Math.max.apply(null,pts),rg=(mx-mn)||1,ns='http://www.w3.org/2000/svg',s=d.createElementNS(ns,'svg');s.setAttribute('viewBox','0 0 '+w+' '+h);s.setAttribute('preserveAspectRatio','none');s.setAttribute('aria-hidden','true');s.setAttribute('class','kit-spark');var p=d.createElementNS(ns,'polyline');p.setAttribute('points',pts.map(function(v,i){return (i*w/(pts.length-1)).toFixed(1)+','+(h-2-((v-mn)/rg)*(h-4)).toFixed(1);}).join(' '));p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.5');p.setAttribute('vector-effect','non-scaling-stroke');p.setAttribute('pathLength','1');s.appendChild(p);el.appendChild(s);if(rm)return;p.style.strokeDasharray='1';p.style.strokeDashoffset='1';whenShown(el,function(){p.style.transition='none';p.style.strokeDashoffset='1';void p.getBoundingClientRect();p.style.transition='stroke-dashoffset 1.2s cubic-bezier(.22,1,.36,1)';p.style.strokeDashoffset='0';});});}`,
+    css: String.raw`[data-spark]{display:inline-block;width:100px;height:28px;color:var(--accent,#2563eb)}.kit-spark{width:100%;height:100%;display:block}` },
+  { id: "dots", use: "a dotted progress bar that fills (the Accrue 'plan attainment' bar)",
+    doc: `<div data-dots="86" data-dots-count="24">86%</div> (the number is the share filled; the text inside is replaced by the dots and kept as the accessible label).`,
+    js: String.raw`function dots(){each('[data-dots]',function(el){var pct=Math.max(0,Math.min(100,parseFloat(el.getAttribute('data-dots'))||0)),n=parseInt(el.getAttribute('data-dots-count'),10)||24,label=el.textContent.trim()||pct+'%';el.textContent='';var cells=[];for(var i=0;i<n;i++){var c=d.createElement('i');c.className='kit-dot';el.appendChild(c);cells.push(c);}var on=Math.round(n*pct/100);el.setAttribute('role','img');el.setAttribute('aria-label',label);function fill(){cells.forEach(function(c,i){c.classList.toggle('is-on',i<on);c.style.transitionDelay=rm?'0ms':(i*25)+'ms';});}if(rm){fill();return;}whenShown(el,function(){cells.forEach(function(c){c.classList.remove('is-on');});void el.offsetWidth;fill();});});}`,
+    css: String.raw`[data-dots]{display:flex;gap:4px;flex-wrap:nowrap;align-items:center}
+.kit-dot{display:block;flex:1;max-width:10px;aspect-ratio:1;border-radius:2px;background:var(--line,#e5e7eb);transition:background .3s}
+.kit-dot.is-on{background:var(--ink,#111)}` },
+  { id: "orbit", use: "icons placed on a circle that slowly turns (an integrations visual)",
+    doc: `<div data-orbit><span><svg>...</svg></span><span>...</span><span>...</span></div> (each child holds ONE inner element; the circle turns slowly and the icons stay upright; size it with CSS width, radius with --r).`,
+    js: String.raw`function orbit(){each('[data-orbit]',function(el){var kids=[].slice.call(el.children);kids.forEach(function(k,i){k.style.setProperty('--i',i);k.style.setProperty('--n',kids.length);});});}`,
+    css: String.raw`[data-orbit]{--r:min(38vw,130px);position:relative;width:min(100%,360px);aspect-ratio:1;margin-inline:auto;animation:kit-orbit 60s linear infinite}
+[data-orbit]>*{position:absolute;top:50%;left:50%;width:48px;height:48px;margin:-24px;display:grid;place-items:center;border-radius:50%;background:var(--bg,#fff);border:1px solid var(--line,#e5e7eb);transform:rotate(calc(360deg / var(--n,6) * var(--i,0))) translate(var(--r)) rotate(calc(-360deg / var(--n,6) * var(--i,0)))}
+[data-orbit]>*>*{display:block;animation:kit-orbit 60s linear infinite reverse}
+@keyframes kit-orbit{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){[data-orbit],[data-orbit]>*>*{animation:none}}` },
+  { id: "ruler", use: "tabs with a ruler of tick marks and a marker that slides to the chosen tab (the Accrue use-case tabs; add data-ruler to a data-tabs block)",
+    doc: `<div data-tabs data-ruler> ... the same markup as tabs ... </div> (a ruler and a sliding marker appear under the tab list).`,
+    js: String.raw`function ruler(){each('[data-tabs][data-ruler]',function(root){var list=root.querySelector('[role="tablist"]');if(!list)return;var ind=d.createElement('span');ind.className='kit-ruler-ind';ind.setAttribute('aria-hidden','true');list.appendChild(ind);function place(){var a=list.querySelector('[aria-selected="true"]');if(!a)return;var lb=list.getBoundingClientRect(),ab=a.getBoundingClientRect();ind.style.left=(ab.left-lb.left+ab.width/2)+'px';}place();root.addEventListener('click',function(){setTimeout(place,0);});root.addEventListener('keydown',function(){setTimeout(place,0);});addEventListener('resize',place);});}`,
+    css: String.raw`[data-ruler] [role=tablist]{position:relative;justify-content:space-between;border-bottom:0;padding-bottom:30px}
+[data-ruler] [role=tab]{border-bottom:0;flex:1;text-align:center}
+[data-ruler] [role=tablist]::after{content:"";position:absolute;left:0;right:0;bottom:8px;height:12px;background:repeating-linear-gradient(90deg,var(--line,#ddd) 0 1px,transparent 1px 14px)}
+.kit-ruler-ind{position:absolute;bottom:4px;width:2px;height:20px;background:var(--ink,#111);transform:translateX(-1px);transition:left .4s cubic-bezier(.22,1,.36,1)}
+@media (prefers-reduced-motion:reduce){.kit-ruler-ind{transition:none}}` },
+  { id: "menu", use: "a dropdown menu in the header (Solutions, Company): opens on click, closes on Escape or a click outside",
+    doc: `<div data-menu><button type="button" data-menu-button aria-expanded="false">Solutions</button><div data-menu-panel><a href="...">...</a></div></div>.`,
+    js: String.raw`function menu(){each('[data-menu]',function(root){var btn=root.querySelector('[data-menu-button]'),panel=root.querySelector('[data-menu-panel]');if(!btn||!panel)return;function set(o){btn.setAttribute('aria-expanded',o?'true':'false');panel.hidden=!o;}set(false);btn.addEventListener('click',function(e){e.stopPropagation();set(btn.getAttribute('aria-expanded')!=='true');});d.addEventListener('click',function(e){if(!root.contains(e.target))set(false);});root.addEventListener('keydown',function(e){if(e.key==='Escape'){set(false);btn.focus();}});});}`,
+    css: String.raw`[data-menu]{position:relative;display:inline-block}
+[data-menu-button]{appearance:none;background:none;border:0;font:inherit;color:inherit;cursor:pointer;padding:6px 0}
+[data-menu-panel]{position:absolute;top:calc(100% + 8px);left:0;min-width:220px;background:var(--bg,#fff);border:1px solid var(--line,#e5e7eb);border-radius:var(--radius,8px);padding:8px;z-index:70;display:grid;gap:2px}
+[data-menu-panel][hidden]{display:none}[data-menu-panel] a{padding:8px 10px;border-radius:6px;color:var(--ink,#111);text-decoration:none}[data-menu-panel] a:hover{background:var(--line,#f1f1f1)}` },
+  { id: "art", use: "an animated brushed-metal canvas behind a hero product window (drawn with our own code, no 3D library; paused off screen, still for reduced motion)",
+    doc: `<canvas data-art="metal" class="ui-art"></canvas> inside a positioned box; size it with CSS (the canvas fills its box). Decorative: it is hidden from screen readers.`,
+    js: String.raw`function art(){each('canvas[data-art]',function(cv){var ctx=cv.getContext&&cv.getContext('2d');if(!ctx)return;cv.setAttribute('aria-hidden','true');var dpr=Math.min(2,devicePixelRatio||1),W=2,H=2,t=0,vis=true,tick=0;function draw(){ctx.clearRect(0,0,W,H);var bands=14,span=Math.hypot(W,H),bw=span/bands;ctx.save();ctx.translate(W/2,H/2);ctx.rotate(-0.9);for(var i=-2;i<bands+2;i++){var x=-span/2+i*bw+((t*bw*0.15)%(bw*2)),g=ctx.createLinearGradient(x,0,x+bw,0),k=(Math.sin(i*1.7+t*0.6)+1)/2;g.addColorStop(0,'rgba(255,255,255,'+(0.55+0.3*k).toFixed(2)+')');g.addColorStop(0.45,'rgba(150,152,158,'+(0.25+0.4*k).toFixed(2)+')');g.addColorStop(0.55,'rgba(30,32,36,'+(0.1+0.35*k).toFixed(2)+')');g.addColorStop(1,'rgba(255,255,255,0.5)');ctx.fillStyle=g;ctx.fillRect(x,-span/2,bw,span);}ctx.restore();}function size(){var r=cv.getBoundingClientRect();W=Math.max(2,Math.round(r.width*dpr));H=Math.max(2,Math.round(r.height*dpr));cv.width=W;cv.height=H;draw();}size();addEventListener('resize',size);if(rm)return;var o=io(function(es){vis=es[0].isIntersecting;},{threshold:0});if(o)o.observe(cv);(function loop(){tick++;if(vis&&!d.hidden&&tick%2===0){t+=0.032;draw();}requestAnimationFrame(loop);})();});}`,
+    css: String.raw`canvas[data-art]{display:block;width:100%;height:100%;position:absolute;inset:0}.ui-art-box{position:relative;overflow:hidden;background:var(--bg-alt,#f4f4f5)}` },
 ];
 
 /** The UI building blocks for product mockups: always written when any module is used, because the modules animate these. Plain CSS, the site's own variables. */
@@ -94,6 +149,14 @@ const UI_CSS = String.raw`.ui-window{background:var(--bg,#fff);border:1px solid 
 .ui-kpi b{display:block;font-size:1.6rem;line-height:1.2}
 .ui-float{border:1px solid var(--line,#e5e7eb);border-radius:calc(var(--radius,8px) + 2px);background:var(--bg,#fff);padding:14px 16px;box-shadow:0 12px 32px rgba(0,0,0,.1);font-size:.9rem}
 .ui-sample{font-size:.75rem;color:var(--muted,#777)}
+.ui-frame{position:relative}
+.ui-frame::before,.ui-frame::after{content:"";position:absolute;top:0;bottom:0;width:1px;background:var(--line,#e5e7eb);pointer-events:none}
+.ui-frame::before{left:0}.ui-frame::after{right:0}
+.ui-rule{border-top:1px solid var(--line,#e5e7eb)}
+.ui-dark{--bg:#0e0b0a;--bg-alt:#181514;--ink:#fff;--muted:#a8a29e;--line:#2a2523;background:var(--bg);color:var(--ink)}
+.ui-mono{font-family:var(--mono,ui-monospace,"SF Mono",Menlo,Consolas,monospace);text-transform:uppercase;letter-spacing:.02em;font-size:.78rem}
+.ui-tag{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line,#e5e7eb);border-radius:6px;padding:4px 10px;background:var(--bg,#fff)}
+.ui-chat{display:flex;flex-direction:column;padding:16px;min-height:200px}
 @media (max-width:700px){.ui-app{grid-template-columns:1fr}.ui-sidebar{display:none}}`;
 
 export const KIT_IDS = KIT.map((k) => k.id);

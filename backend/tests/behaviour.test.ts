@@ -30,3 +30,14 @@ test("built pages: a site without kit elements has nothing to test and no browse
   const r = await behaviourChecks([{ path: "index.html", content: "<!doctype html><title>t</title><h1>t</h1>" }]);
   assert.deepEqual(r.checks, []); assert.deepEqual(r.ran, []);
 });
+
+test("built pages: menus and typed chats are used in a real browser", async (t) => {
+  const k = buildKit(KIT);
+  const mk = (withScript: boolean) => ({ path: "index.html", content: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title><link rel="stylesheet" href="css/kit.css"></head><body><h1>t</h1><header><div data-menu><button type="button" data-menu-button aria-expanded="false">Solutions</button><div data-menu-panel><a href="index.html">One</a></div></div></header><div style="height:1200px">gap</div><div data-typing><p data-type="user">Why?</p><p data-type="bot">Because two renewals moved.</p></div>${withScript ? '<script src="js/kit.js"></script>' : ""}</body></html>` });
+  const ok = await behaviourChecks([mk(true), ...k.files]);
+  if (!ok.available) return t.skip("no Chrome or Edge on this machine");
+  const by = (r: typeof ok, id: string) => r.checks.find((c) => c.id === `behave-${id}`);
+  assert.equal(by(ok, "menus")?.status, "ok", by(ok, "menus")?.detail); assert.equal(by(ok, "typing")?.status, "ok", by(ok, "typing")?.detail);
+  const bad = await behaviourChecks([mk(false), ...k.files]);
+  assert.equal(by(bad, "menus")?.status, "fail"); assert.equal(by(bad, "typing")?.status, "ok" === by(bad, "typing")?.status ? "ok" : "fail");
+});

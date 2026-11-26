@@ -117,7 +117,7 @@ const INTERACT_EXPR = `(async function(){
 })()`;
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
-class Cdp {
+export class Cdp {
   private ws: WebSocket; private id = 0; private pending = new Map<number, Pending>(); private listeners = new Map<string, Set<(p: unknown, sessionId?: string) => void>>();
   private constructor(ws: WebSocket) { this.ws = ws; }
   static async open(url: string): Promise<Cdp> {
@@ -388,4 +388,19 @@ export async function shootUrl(url: string, o: { allowLocal?: boolean; slices?: 
     cdp?.close(); if (browser) { try { browser.kill(); } catch { /* already gone */ } }
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+/** A started headless browser with one page attached, for callers that drive the page themselves (the reference scan). Returns null when no browser is installed. */
+export type OpenBrowser = { cdp: Cdp; sessionId: string; close: () => Promise<void> };
+export async function openBrowser(profile: string, allowNet = false): Promise<OpenBrowser | null> {
+  const bin = await browserPath(); if (!bin) return null;
+  let proc: ChildProcess | null = null; let cdp: Cdp | null = null;
+  try {
+    const launched = await launch(bin, profile, allowNet); proc = launched.proc; cdp = await Cdp.open(launched.ws);
+    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" }) as { targetId: string };
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
+    await cdp.send("Page.enable", {}, sessionId); await cdp.send("Runtime.enable", {}, sessionId);
+    const c = cdp; const p = proc;
+    return { cdp: c, sessionId, close: async () => { c.close(); try { p.kill(); } catch { /* already gone */ } } };
+  } catch { cdp?.close(); try { proc?.kill(); } catch { /* already gone */ } return null; }
 }

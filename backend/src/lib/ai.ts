@@ -5,6 +5,10 @@
    Anthropic is busy or out of quota; set AI_PROVIDER=gemini to force Gemini instead. Small jobs can ask for a cheaper
    model with `tier: "small"` (ANTHROPIC_SMALL_MODEL / GEMINI_SMALL_MODEL). */
 
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 export type AIImage = { type: "image/png" | "image/jpeg" | "image/webp"; b64: string };
 /** `images` (user messages only) lets the model SEE pictures, such as a reference website's cover picture. */
 export type AIMessage = { role: "user" | "assistant"; content: string; images?: AIImage[] };
@@ -14,12 +18,13 @@ export type AIResult = { text: string; truncated: boolean; usage?: AIUsage };
 /** "strong" is for the stages that plan and design (set ANTHROPIC_STRONG_MODEL, for example claude-opus-5-5, or GEMINI_STRONG_MODEL); without it the main model is used. */
 export type AITier = "main" | "small" | "strong";
 
-export type Prov = "gemini" | "anthropic" | "compat";
-const has: Record<Prov, () => boolean> = { anthropic: () => !!process.env.ANTHROPIC_API_KEY, gemini: () => !!process.env.GEMINI_API_KEY, compat: () => !!(process.env.OPENAI_COMPAT_API_KEY && process.env.OPENAI_COMPAT_BASE_URL && process.env.OPENAI_COMPAT_MODEL) };
-export const hasAiKey = () => has.anthropic() || has.gemini() || has.compat();
+export type Prov = "gemini" | "anthropic" | "compat" | "queue";
+const has: Record<Prov, () => boolean> = { anthropic: () => !!process.env.ANTHROPIC_API_KEY, gemini: () => !!process.env.GEMINI_API_KEY, compat: () => !!(process.env.OPENAI_COMPAT_API_KEY && process.env.OPENAI_COMPAT_BASE_URL && process.env.OPENAI_COMPAT_MODEL), queue: () => process.env.AI_PROVIDER?.toLowerCase() === "queue" };
+export const hasAiKey = () => has.anthropic() || has.gemini() || has.compat() || has.queue();
 /** Providers that have a key, in the order they are tried: the forced one (AI_PROVIDER) first, then Anthropic, Gemini, and the OpenAI-compatible one (OpenRouter, Groq, Cerebras...). */
 export const chain = (): Prov[] => {
   const forced = process.env.AI_PROVIDER?.toLowerCase() as Prov | undefined;
+  if (forced === "queue") return ["queue"];   // a person answers the requests: no other provider is tried, so nothing is spent by accident
   const base: Prov[] = ["anthropic", "gemini", "compat"];
   return [...(forced && base.includes(forced) ? [forced] : []), ...base].filter((p, i, a) => a.indexOf(p) === i && has[p]());
 };
@@ -109,6 +114,38 @@ async function askCompat(system: string, messages: AIMessage[], maxTokens: numbe
   return { text: c?.message?.content ?? "", truncated: c?.finish_reason === "length", usage: { input: j.usage?.prompt_tokens ?? 0, output: j.usage?.completion_tokens ?? 0, cached: j.usage?.prompt_tokens_details?.cached_tokens ?? 0 } };
 }
 
+/** The "queue" provider: instead of calling a model, each request is written as files into a folder (AI_QUEUE_DIR, default backend/.ai-queue) and the CMS waits until an answer file appears. A person, or an assistant
+    working in the project, reads the request and writes the answer: the CMS then behaves exactly as it does with a real API. Use it when there is no API key yet. Pictures are saved as files so they can be looked at. */
+export const queueDir = () => process.env.AI_QUEUE_DIR || join(process.cwd(), ".ai-queue");
+const stageOf = (system: string, text: string) => text.includes("Write the SHARED foundation") ? "foundation" : text.includes("Write ONE page of the website") ? `page ${/THIS PAGE: ([\w.-]+\.html)/.exec(text)?.[1] ?? "?"}` : text.includes("The site below was checked") ? "fix pass" : system.includes("design director of a small studio") ? "plan" : "other";
+async function askQueue(system: string, messages: AIMessage[], maxTokens: number, tier: AITier, think: boolean): Promise<AIResult> {
+  const dir = queueDir(); await mkdir(dir, { recursive: true });
+  const id = `${Date.now()}-${randomUUID().slice(0, 6)}`;
+  const sysHash = createHash("sha1").update(system).digest("hex").slice(0, 10); const sysFile = `system-${sysHash}.txt`;
+  await stat(join(dir, sysFile)).catch(() => writeFile(join(dir, sysFile), system));
+  const out: { role: string; content: string; images: string[] }[] = []; let n = 0;
+  for (const m of messages) {
+    const images: string[] = [];
+    for (const im of m.images ?? []) { const name = `${id}.img${n++}.${im.type === "image/png" ? "png" : im.type === "image/webp" ? "webp" : "jpg"}`; await writeFile(join(dir, name), Buffer.from(im.b64, "base64")); images.push(name); }
+    out.push({ role: m.role, content: m.content, images });
+  }
+  const last = out[out.length - 1]?.content ?? "";
+  const req = { id, createdAt: new Date().toISOString(), stage: stageOf(system, last), tier, think, maxTokens, systemFile: sysFile, messages: out };
+  await writeFile(join(dir, `${id}.request.tmp`), JSON.stringify(req, null, 1)); await rename(join(dir, `${id}.request.tmp`), join(dir, `${id}.request.json`));   // appears all at once
+  const answer = join(dir, `${id}.response.txt`); const until = Date.now() + (Number(process.env.AI_QUEUE_TIMEOUT_MIN) || 45) * 60_000;
+  while (Date.now() < until) {
+    if (await stat(answer).then(() => true, () => false)) {
+      await new Promise((r) => setTimeout(r, 150));   // let the writer finish
+      const text = await readFile(answer, "utf8");
+      for (const name of [`${id}.request.json`, `${id}.response.txt`, ...out.flatMap((m) => m.images)]) await rm(join(dir, name), { force: true });
+      return { text, truncated: false, usage: { input: 0, output: 0, cached: 0 } };
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  await rm(join(dir, `${id}.request.json`), { force: true });
+  throw new RequestError(`No answer was written to the AI queue within ${Number(process.env.AI_QUEUE_TIMEOUT_MIN) || 45} minutes (request ${id}).`);
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const BACKOFF_MS = [4000, 10000]; // two retries: wait 4s, then 10s, before giving up
 
@@ -125,6 +162,7 @@ export async function askAI(opts: { system: string; messages: AIMessage[]; maxTo
   if (!order.length) throw new Error("The AI is not connected yet. Add GEMINI_API_KEY (free), OPENAI_COMPAT_* (OpenRouter, Groq, Cerebras: free) or ANTHROPIC_API_KEY to the backend settings.");
   const call = (which: Prov) => which === "gemini"
     ? askGemini(opts.system, opts.messages, opts.maxTokens, timeoutMs, process.env.GEMINI_API_KEY!, geminiModel(tier))
+    : which === "queue" ? askQueue(opts.system, opts.messages, opts.maxTokens, tier, !!opts.think)
     : which === "compat" ? askCompat(opts.system, opts.messages, opts.maxTokens, timeoutMs, tier)
     : askAnthropic(opts.system, opts.messages, opts.maxTokens, timeoutMs, process.env.ANTHROPIC_API_KEY!, anthropicModel(tier), !!opts.think && process.env.AI_THINKING !== "0");
   // A reply must hold text before it goes to the next stage; an empty one is treated like a temporary failure.

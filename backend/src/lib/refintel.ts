@@ -2,13 +2,13 @@ import { sniffImage, safeFetch } from "./netguard";
 import type { AIImage } from "./ai";
 import type { Ref } from "./framerrefs";
 import { detectReferenceDesign } from "./refdesign";
-import { shootUrl } from "./rendercheck";
+import { scanReference } from "./refscan";
 
 /* What the AI is shown about a reference so it can design a NEW website in its look, the way a person would after looking at it: the reference's real fonts, colours, sizes,
    radii, widths and section order (read from its live page, no AI), and its cover picture (the listing's own preview image) so the model can SEE the style. Nothing of the
    reference's words, pictures or code is passed on as content. */
 
-export type RefIntel = { facts: string; cover?: AIImage; /** screenshots of the LIVE reference taken by a real browser: top, scrolled, phone (only to be looked at, never stored) */ shots?: AIImage[] };
+export type RefIntel = { facts: string; cover?: AIImage; /** screenshots of the LIVE reference taken by a real browser: top, scrolled, phone (only to be looked at, never stored) */ shots?: AIImage[]; /** what each picture in shots shows, in order */ shotLabels?: string[] };
 
 export async function refIntel(ref: Ref): Promise<RefIntel> {
   const measured = await detectReferenceDesign(ref).catch(() => "");
@@ -23,8 +23,10 @@ export async function refIntel(ref: Ref): Promise<RefIntel> {
     } catch { /* try the next picture */ }
   }
   // look at the live page the way a person would: a real browser, scrolled, on desktop and phone, with measured facts about its motion
-  let shots: AIImage[] | undefined; let motion = "";
+  let shots: AIImage[] | undefined; let labels: string[] | undefined; let browserFacts = "";
   const live = [ref.preview].find((u): u is string => !!u && /^https:\/\//i.test(u));
-  if (live) { try { const r = await shootUrl(live); if (r.shots.length) { shots = r.shots; motion = r.facts; } } catch { /* the page may not open; the design facts and the cover still work */ } }
-  return { facts: [facts, motion].filter(Boolean).join("\n"), cover, shots };
+  if (live) { try { const r = await scanReference(live); if (r.shots.length) { shots = r.shots.map((s) => ({ type: s.type, b64: s.b64 })); labels = r.shots.map((s) => s.label); browserFacts = r.facts; } } catch { /* the page may not open; the design facts and the cover still work */ } }
+  // the static reader cannot run a builder page (it saw one "hero" and a 12px body on a ten-section page), so its type-size and section lines are dropped when the browser measured them
+  const staticFacts = browserFacts ? facts.split("\n").filter((l) => !/^(Type sizes|Section structure)/i.test(l.trim())).join("\n") : facts;
+  return { facts: [staticFacts, browserFacts].filter(Boolean).join("\n"), cover, shots, shotLabels: labels };
 }
