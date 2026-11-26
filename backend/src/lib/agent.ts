@@ -1,4 +1,4 @@
-import { anthropicModel, chain, geminiModel, type AIImage } from "./ai";
+import { anthropicModel, askAI, chain, geminiModel, type AIImage, type AIMessage, type AITier } from "./ai";
 
 /* A small tool-using agent loop. The model is given tools, asks for one or more, sees what each returned (text and pictures), and keeps going until it answers
    without asking for a tool or the step limit is reached. This is what lets the CMS work the way a person does: build, look at the result, find what is wrong,
@@ -6,11 +6,14 @@ import { anthropicModel, chain, geminiModel, type AIImage } from "./ai";
 
 export type ToolResult = { text: string; images?: AIImage[] };
 export type Tool = { name: string; description: string; parameters: { type: "object"; properties: Record<string, unknown>; required?: string[] }; run: (args: Record<string, unknown>) => Promise<ToolResult> };
-export type AgentOptions = { system: string; task: string; images?: AIImage[]; tools: Tool[]; maxSteps?: number; maxTokens?: number; deadlineMs?: number; onStep?: (s: string) => void };
+/** `tier: "strong"` uses ANTHROPIC_STRONG_MODEL (e.g. claude-opus-5-5); `think` turns on Claude's adaptive thinking (off with AI_THINKING=0); `requestTimeoutMs` is the limit for ONE model call
+    (a call that writes a whole page needs minutes). */
+export type AgentOptions = { system: string; task: string; images?: AIImage[]; tools: Tool[]; maxSteps?: number; maxTokens?: number; deadlineMs?: number; onStep?: (s: string) => void; tier?: AITier; think?: boolean; requestTimeoutMs?: number };
 export type AgentResult = { text: string; steps: number; calls: { name: string; args: Record<string, unknown> }[]; stopped: "done" | "steps" | "time" | "error"; error?: string };
 
-export const agentProvider = (): "anthropic" | "gemini" | "compat" | null => {
+export const agentProvider = (): "anthropic" | "gemini" | "compat" | "queue" | null => {
   const c = chain();
+  if (c.includes("queue")) return "queue";   // test mode: a person (or Claude Code) answers each step from the files in .ai-queue
   // an OpenAI-style provider joins only when it is the one the person chose (AI_PROVIDER=compat) or the only one: tool support varies between free models
   const chosen = process.env.AI_PROVIDER?.toLowerCase() === "compat" || process.env.AGENT_PROVIDER === "compat";
   if (chosen && c.includes("compat")) return "compat";
@@ -18,10 +21,10 @@ export const agentProvider = (): "anthropic" | "gemini" | "compat" | null => {
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function post(url: string, headers: Record<string, string>, body: unknown, service: string): Promise<unknown> {
+async function post(url: string, headers: Record<string, string>, body: unknown, service: string, timeoutMs = 180_000): Promise<unknown> {
   for (let attempt = 0; ; attempt++) {
     let res: Response;
-    try { res = await fetch(url, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(180_000), headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }); }
+    try { res = await fetch(url, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(timeoutMs), headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }); }
     catch { throw new Error("Could not reach the AI service (or it took too long)."); }
     if (res.ok) return res.json();
     if ((res.status === 429 || res.status === 503 || res.status === 529) && attempt < 3) { await sleep(5000 * (attempt + 1)); continue; }
@@ -53,6 +56,59 @@ function dropOldImagesGemini(contents: Json[]) {
   }
 }
 
+/* Queue test mode (AI_PROVIDER=queue): the same loop, but each step is one queue request that a person or Claude Code answers. The tools are described in the system
+   prompt; an answer asks for tools with one JSON line {"calls":[{"name":"…","args":{…}}]} and may write whole files as "=== FILE: path ===" blocks (each becomes a
+   write_file call, so no HTML has to be escaped inside JSON). An answer with no call and no file ends the run; its text is the summary. */
+export const QUEUE_PROTOCOL = (tools: Tool[]) => `HOW TO USE THE TOOLS IN THIS TEST MODE
+Answer each step with any of:
+1) one line of JSON asking for tools: {"calls":[{"name":"<tool>","args":{...}}]}
+2) whole files, each as:
+=== FILE: <path> ===
+<the complete file>
+(each block is a write_file call; files are written first, then the JSON calls run, so you can write and then look in one answer)
+An answer with neither ends the work; then write your final summary as plain text.
+TOOLS:
+${tools.map((t) => `- ${t.name}: ${t.description} Arguments: ${JSON.stringify(t.parameters.properties)}`).join("\n")}`;
+
+/** Reads one queue answer into tool calls (JSON line and FILE blocks). Exported for tests. */
+export function parseQueueAnswer(text: string): { calls: { name: string; args: Record<string, unknown> }[]; rest: string } {
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
+  let rest = text;
+  const parts = text.split(/^=== FILE: (.+?) ===[ \t]*\r?\n/m);
+  if (parts.length > 1) {
+    rest = parts[0];
+    for (let i = 1; i < parts.length; i += 2) calls.push({ name: "write_file", args: { path: parts[i].trim(), content: (parts[i + 1] ?? "").replace(/\r?\n$/, "") } });
+  }
+  const lines = rest.split(/\r?\n/); const keep: string[] = []; const asked: typeof calls = [];
+  for (const l of lines) {
+    const t = l.trim().replace(/^```(json)?|```$/g, "").trim();
+    if (t.startsWith("{") && t.includes('"calls"')) { try { const j = JSON.parse(t) as { calls?: { name?: unknown; args?: unknown }[] }; for (const c of j.calls ?? []) if (typeof c.name === "string") asked.push({ name: c.name, args: (c.args && typeof c.args === "object" ? c.args : {}) as Record<string, unknown> }); continue; } catch { /* not a call line */ } }
+    keep.push(l);
+  }
+  // the files are written first, then the tool calls run in the order they were asked (so a look after a write sees the new file)
+  return { calls: [...calls, ...asked], rest: keep.join("\n").trim() };
+}
+
+async function runQueueAgent(o: AgentOptions, maxSteps: number, maxTokens: number, until: number, run: (name: string, args: Record<string, unknown>) => Promise<ToolResult>, stop: (s: AgentResult["stopped"], text: string, steps: number, error?: string) => AgentResult): Promise<AgentResult> {
+  const system = `${o.system}\n\n${QUEUE_PROTOCOL(o.tools)}`;
+  const messages: AIMessage[] = [{ role: "user", content: o.task, images: o.images }];
+  for (let step = 1; step <= maxSteps; step++) {
+    if (Date.now() > until) return stop("time", "", step - 1);
+    let text: string;
+    try { text = (await askAI({ system, messages, maxTokens, tier: o.tier, think: o.think, timeoutMs: o.requestTimeoutMs })).text; }
+    catch (e) { return stop("error", "", step - 1, (e as Error).message); }
+    const { calls, rest } = parseQueueAnswer(text);
+    if (!calls.length) return stop("done", rest, step);
+    // the transcript keeps the answer short: file bodies are already in the site, so only their names stay
+    messages.push({ role: "assistant", content: `${rest}\n${calls.map((c) => c.name === "write_file" ? `(wrote ${String(c.args.path)})` : JSON.stringify({ calls: [c] })).join("\n")}`.trim() });
+    const out: string[] = []; const pics: AIImage[] = [];
+    for (const c of calls) { o.onStep?.(`Agent step ${step}: ${c.name}`); const r = await run(c.name, c.args); out.push(`[${c.name}] ${r.text || "(done)"}`); pics.push(...(r.images ?? [])); }
+    for (const m of messages) if (m.role === "user" && m.images?.length && m !== messages[0]) m.images = undefined;   // only the newest pictures are kept
+    messages.push({ role: "user", content: out.join("\n\n"), images: pics.length ? pics.slice(0, 6) : undefined });
+  }
+  return stop("steps", "", maxSteps);
+}
+
 export async function runAgent(o: AgentOptions): Promise<AgentResult> {
   const prov = agentProvider();
   if (!prov) throw new Error("The agent needs ANTHROPIC_API_KEY or GEMINI_API_KEY (a free OpenAI-style key cannot be used for tool calls).");
@@ -65,14 +121,18 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
   };
   const stop = (stopped: AgentResult["stopped"], text: string, steps: number, error?: string): AgentResult => ({ text, steps, calls, stopped, error });
 
+  if (prov === "queue") return runQueueAgent(o, maxSteps, maxTokens, until, run, stop);
+
   if (prov === "anthropic") {
-    const key = process.env.ANTHROPIC_API_KEY!; const model = anthropicModel("main");
+    const key = process.env.ANTHROPIC_API_KEY!; const model = anthropicModel(o.tier ?? "main");
+    const think = !!o.think && process.env.AI_THINKING !== "0";
     const messages: Json[] = [{ role: "user", content: [...(o.images ?? []).map((i) => ({ type: "image", source: { type: "base64", media_type: i.type, data: i.b64 } })), { type: "text", text: o.task }] }];
     const tools = o.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
     for (let step = 1; step <= maxSteps; step++) {
       if (Date.now() > until) return stop("time", "", step - 1);
       let j: { content?: Json[]; stop_reason?: string };
-      try { j = (await post("https://api.anthropic.com/v1/messages", { "x-api-key": key, "anthropic-version": "2023-06-01" }, { model, max_tokens: maxTokens, system: [{ type: "text", text: o.system, cache_control: { type: "ephemeral" } }], tools, messages }, "Anthropic")) as typeof j; }
+      // with thinking on, the assistant's content (thinking blocks included) is sent back unchanged below, as the API requires
+      try { j = (await post("https://api.anthropic.com/v1/messages", { "x-api-key": key, "anthropic-version": "2023-06-01" }, { model, max_tokens: maxTokens, ...(think ? { thinking: { type: "adaptive" } } : {}), system: [{ type: "text", text: o.system, cache_control: { type: "ephemeral" } }], tools, messages }, "Anthropic", o.requestTimeoutMs)) as typeof j; }
       catch (e) { return stop("error", "", step - 1, (e as Error).message); }
       const content = j.content ?? [];
       const uses = content.filter((c) => c.type === "tool_use") as { id: string; name: string; input: Record<string, unknown> }[];
@@ -116,7 +176,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
     return stop("steps", "", maxSteps);
   }
 
-  const key = process.env.GEMINI_API_KEY!; const model = geminiModel("main");
+  const key = process.env.GEMINI_API_KEY!; const model = geminiModel(o.tier ?? "main");
   const contents: Json[] = [{ role: "user", parts: [...(o.images ?? []).map((i) => ({ inlineData: { mimeType: i.type, data: i.b64 } })), { text: o.task }] }];
   const functionDeclarations = o.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
   for (let step = 1; step <= maxSteps; step++) {

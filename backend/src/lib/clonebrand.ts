@@ -67,7 +67,8 @@ export function brandSwap(files: DraftFile[], brief: Brief, o: { refName?: strin
     // a row of 3+ pictures (a strip of customer or partner logos) is not the site's own logo, even when each says "logo"
     const imgs = (n: AnyNode): number => (!isEl(n) ? 0 : n.name === "img" ? 1 : n.children.reduce((s, c) => s + imgs(c), 0));
     const inStrip = (n: Element) => { let p = n.parent as Element | null; for (let i = 0; i < 4 && p && isEl(p as AnyNode); i++, p = p.parent as Element | null) { if (/^(header|nav|body|main|html)$/.test(p.name) || /\b(nav|navigation|header)\b/i.test(p.attribs?.["data-framer-name"] ?? "")) return false; if (/ticker-item/.test(p.attribs?.class ?? "") || imgs(p) >= 3) return true; } return false; };
-    const ownName = (alt: string) => { const a = flat(alt).toLowerCase(); return !!a && ((core.length >= 3 && a.includes(core.toLowerCase())) || a.includes(name.toLowerCase())); };
+    // the alt text IS the name ("Accrue", "FlowDesk logo"); a description that only mentions it ("The FlowDesk app showing…") is a product picture, not the logo
+    const ownName = (alt: string) => { const a = flat(alt).toLowerCase().replace(/\s*\b(logo|logotype|wordmark|home)\b\s*/g, " ").trim(); return !!a && ((core.length >= 3 && a === core.toLowerCase()) || a === name.toLowerCase()); };
     const walk = (n: AnyNode, inHeader: boolean, first: { v: boolean }) => {
       if (!isEl(n)) return;
       const cls = `${n.attribs.class ?? ""} ${n.attribs.id ?? ""}`;

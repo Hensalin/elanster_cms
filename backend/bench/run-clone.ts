@@ -19,7 +19,7 @@ for (const l of readFileSync(".env.local", "utf8").split(/\r?\n/)) { const m = l
   const cloned = await cloneDemo(ref); step(`copied: ${cloned.files.length} files, ${cloned.pages} pages`);
   const cleaned = cleanClone(cloned.files); let files = cleaned.files;
   step("Repairing missing files"); files = (await repairFiles(files, live.href)).files;
-  const r = await rewriteClone(files, brief, { color: brief.color, refName: ref.name, onStep: step }); files = r.files; r.report.notes.unshift(...staticNotes(cleaned.report));
+  const r = await rewriteClone(files, brief, { color: brief.color, refName: ref.name, onStep: step }); files = r.files; r.report.notes.unshift(...staticNotes(cleaned.report, files));
   const out = join("bench", "out", `${id}-copy`); rmSync(out, { recursive: true, force: true });
   for (const f of files) { const p = join(out, f.path); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, f.b64 ? Buffer.from(f.content, "base64") : f.content); }
   const checks = [...probeSite(files, brief), ...finalVerify(files, brief)]; const n = (s: string) => checks.filter((x) => x.status === s).length;

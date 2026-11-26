@@ -56,7 +56,7 @@ export const POST = admin<Ctx>(async (req, c, user) => {
     const demo = (useDemo ? d.demoUrl : ref.preview) ?? "";
     if (!d.own && /^https?:\/\//i.test(demo)) { step("Fetching the pictures and files the pages still need…"); try { files = (await repairFiles(files, demo.endsWith("/") ? demo : demo.replace(/[^/]*$/, ""))).files; } catch { /* the copy is still usable; the editor offers a repair */ } }
     if (d.brief) { const r = await rewriteClone(files, d.brief, { existing: d.existing, logo: d.logo, images: d.images, color: d.recolor ? d.brief.color : undefined, refName: ref.name, creator: ref.creator ?? undefined, onStep: step }); files = r.files; report = r.report; pagesSource = r.source; }
-    if (report) report.notes.unshift(...staticNotes(cleaned.report));
+    if (report) report.notes.unshift(...staticNotes(cleaned.report, files));
     step("Saving the draft…");
     const source = { reference: { slug: ref.slug, name: ref.name, creator: ref.creator, url: ref.url, preview: ref.preview }, clone: { url: ref.preview, pages: cloned.pages, assets: cloned.assets, cleaned: cleaned.report, at: new Date().toISOString(), ...(report ? { rewrite: report } : {}) }, ...(d.brief ? { brief: d.brief } : {}), ...((pagesSource as { pages?: object }).pages ? { pages: (pagesSource as { pages: object }).pages } : {}) };
     const [saved] = await db.insert(schema.siteDrafts).values({ name: d.name, kind: "ai", source, files, createdBy: user.id }).returning({ id: schema.siteDrafts.id });

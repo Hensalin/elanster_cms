@@ -27,6 +27,19 @@ const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const textOf = (n: AnyNode): string => (n.type === "text" ? (n as unknown as { data: string }).data : isEl(n) && !/^(script|style|svg|template)$/.test(n.name) ? n.children.map(textOf).join(" ") : "");
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const unesc = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+/** A menu link's words become `label`, without touching its markup. Every piece of text inside the link is a version of its label (builder sites keep one per
+    screen size and a second one for the hover swap), so each gets the new words; spacing around them stays. Searching the raw HTML for the old words cut the
+    opening tag of a box inside a Framer link and broke the page layout. A link with no text (an icon) is left as it is. */
+export function setAnchorText(a: string, label: string): string {
+  const doc = parseDocument(a, { withStartIndices: true, withEndIndices: true }); const spots: { s: number; e: number; lead: string; tail: string }[] = [];
+  const walk = (n: AnyNode) => {
+    if (n.type === "text") { const d = (n as unknown as { data: string }).data; const p = pos(n); if (d.trim() && p.startIndex != null && p.endIndex != null) spots.push({ s: p.startIndex, e: p.endIndex + 1, lead: /^\s*/.exec(d)![0], tail: /\s*$/.exec(d)![0] }); return; }
+    if (isEl(n) && !/^(script|style|svg|template|noscript)$/.test(n.name)) n.children.forEach(walk);
+  };
+  doc.children.forEach(walk);
+  let out = a; for (const x of spots.sort((p, q) => q.s - p.s)) out = out.slice(0, x.s) + x.lead + esc(label) + x.tail + out.slice(x.e);
+  return out;
+}
 const dirOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/") + 1) : "");
 const SLUG = /^[a-z0-9][a-z0-9-]{0,60}$/;
 export const slugOf = (path: string) => path.replace(/^.*\//, "").replace(/\.html?$/i, "");
@@ -109,7 +122,8 @@ function navItems(html: string, from: string, have: Set<string>): NavItem[] {
           const w = wrap ?? c, wp = pos(w);
           if (ap.startIndex != null && ap.endIndex != null && wp.startIndex != null && wp.endIndex != null)
             out.push({ start: wp.startIndex, end: wp.endIndex + 1, raw: html.slice(wp.startIndex, wp.endIndex + 1), href: c.attribs.href, target: t, label: flat(textOf(c)), parent: w.parent as Element | null, aStart: ap.startIndex, aEnd: ap.endIndex + 1,
-              cta: /\b(btn|button|cta)\b/i.test(c.attribs.class ?? "") });
+              // a button-style link (class names, or a builder's button: a variant name such as "Primary"/"Light" or a drawn border)
+              cta: /\b(btn|button|cta)\b/i.test(c.attribs.class ?? "") || /^(button|cta|primary|secondary|light|dark|filled|outline)\b/i.test(c.attribs["data-framer-name"] ?? "") || c.attribs["data-border"] === "true" });
         }
       }
       scan(c);
@@ -157,8 +171,7 @@ export function addToMenu(files: DraftFile[], target: string, label: string): Dr
     const newHref = relHref(f.path, target);
     const a = raw.slice(src.aStart - src.start, src.aEnd - src.start);
     let na = mergeAttrs(a.slice(0, a.indexOf(">") + 1), { href: newHref, target: "", rel: "" }) + a.slice(a.indexOf(">") + 1);
-    const old = src.label;
-    na = old && na.includes(old) ? na.replace(old, esc(label)) : na.replace(/>([^<]*\S[^<]*)</, `>${esc(label)}<`);
+    na = setAnchorText(na, label);
     raw = raw.slice(0, src.aStart - src.start) + na + raw.slice(src.aEnd - src.start);
     const at = src.cta ? src.start : src.end;
     const lineStart = f.content.lastIndexOf("\n", src.start - 1) + 1; const indent = /^[ \t]*$/.test(f.content.slice(lineStart, src.start)) ? f.content.slice(lineStart, src.start) : "";
@@ -169,9 +182,10 @@ export function addToMenu(files: DraftFile[], target: string, label: string): Dr
 export function relabelMenu(files: DraftFile[], target: string, label: string): DraftFile[] {
   const h = have(files);
   return edit(files, (f) => {
-    const items = navItems(f.content, f.path, h).filter((i) => i.target === target && i.label && i.label !== label).sort((a, b) => b.aStart - a.aStart);
+    // a button in the menu keeps its own words ("Book a demo" that links to the pricing page is not renamed "Pricing")
+    const items = navItems(f.content, f.path, h).filter((i) => i.target === target && !i.cta && i.label && i.label !== label).sort((a, b) => b.aStart - a.aStart);
     let html = f.content;
-    for (const i of items) { const a = html.slice(i.aStart, i.aEnd); const na = a.includes(i.label) ? a.replace(i.label, esc(label)) : a.replace(/>([^<]*\S[^<]*)</, `>${esc(label)}<`); html = html.slice(0, i.aStart) + na + html.slice(i.aEnd); }
+    for (const i of items) { const a = html.slice(i.aStart, i.aEnd); html = html.slice(0, i.aStart) + setAnchorText(a, label) + html.slice(i.aEnd); }
     return html;
   });
 }

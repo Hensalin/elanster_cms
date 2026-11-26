@@ -13,7 +13,7 @@ const pos = (n: AnyNode) => n as unknown as { startIndex: number | null; endInde
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const text = (n: AnyNode): string => (n.type === "text" ? (n as unknown as { data: string }).data : isEl(n) && n.name !== "script" && n.name !== "style" ? n.children.map(text).join(" ") : "");
 
-const BADGE = /(framer-badge|__framer-badge|template-overlay|template-badge|template-promo|template-popup|w-webflow-badge|webflow-badge|buy-template|buynow|buy-now|envato-|themeforest-|tf-badge)/i;
+const BADGE = /(framer-badge|__framer-badge|template-overlay|template-badge|template-promo|template-popup|buy-template|get-template|remix-template|w-webflow-badge|webflow-badge|buy-template|buynow|buy-now|envato-|themeforest-|tf-badge)/i;
 const POPUP = /(^|[\s_-])(cookie|cookies|cookie-banner|cookie-consent|consent|gdpr|ccpa|cc-banner|cc-window|onetrust|cookiebot|iubenda|newsletter-popup|exit-intent|promo-popup|welcome-popup|template-popup)([\s_-]|$)/i;
 const BUY = /^\s*(buy( this)?( template| theme| now)?|purchase( template| theme)?|get (this )?(template|theme)|remix( this)?( template)?|use (this )?template|buy on (themeforest|envato))\s*[→>»↗]?\s*$/i;
 /** "Built by X exclusively for Framer", "Made in Webflow": the template maker's credit line, not the client's. */
@@ -31,10 +31,13 @@ export const CLEAN_CSS = "/* hides platform badges and template ads that are add
 export type CleanReport = { elements: number; scripts: number; pages: number; framer?: StaticReport };
 
 /** Plain-language notes for the person, when a Framer copy was turned into plain HTML/CSS/JS. */
-export function staticNotes(r: CleanReport): string[] {
-  if (!r.framer) return [];
+export function staticNotes(r: CleanReport, keep?: DraftFile[]): string[] {
+  const fr = r.framer; if (!fr) return [];
+  // only pages the finished site still has (the copy's other pages are removed when the client's pages are chosen)
+  if (keep) { const have = new Set(keep.map((f) => f.path)); r = { ...r, framer: { ...fr, lost: fr.lost.filter((l) => have.has(l.split(":")[0])) } }; }
   const n = [`The reference is a Framer site. Framer's own script was removed (it would put the reference's texts back over yours), so the copy is plain HTML, CSS and JS. Entrance animations, scrolling strips and the phone menu now run on a small script of our own.`];
-  if (r.framer.lost.length) n.push(`Some content only existed inside Framer's script and could not be copied: ${r.framer.lost.join("; ")}. Add it with Add section, or ask for that part to be rebuilt.`);
+  const lost = r.framer?.lost ?? [];
+  if (lost.length) n.push(`Some content only existed inside Framer's script and could not be copied: ${lost.join("; ")}. Add it with Add section, or ask for that part to be rebuilt.`);
   return n;
 }
 
@@ -48,7 +51,7 @@ export function cleanClone(files: DraftFile[]): { files: DraftFile[]; report: Cl
     const visit = (n: AnyNode) => {
       if (!isEl(n)) return;
       const p = pos(n); const has = p.startIndex != null && p.endIndex != null;
-      const id = `${n.attribs?.id ?? ""} ${n.attribs?.class ?? ""}`;
+      const id = `${n.attribs?.id ?? ""} ${n.attribs?.class ?? ""} ${(n.attribs?.["data-framer-name"] ?? "").replace(/\s+/g, "-")}`;
       let drop = false, script = false;
       if (n.name === "script") {
         const src = n.attribs.src ?? ""; const code = n.children.map((c) => (c as unknown as { data?: string }).data ?? "").join("");

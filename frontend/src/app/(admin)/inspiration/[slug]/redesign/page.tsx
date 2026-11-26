@@ -91,8 +91,10 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const [logo, setLogo] = useState<Asset | null>(null); const [imgs, setImgs] = useState<Asset[]>([]); const [screens, setScreens] = useState<Asset[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({}); const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }));
   const [qs, setQs] = useState<Question[] | null>(null); const [qa, setQa] = useState<Record<string, string>>({}); const [qBusy, setQBusy] = useState(false); const [qErr, setQErr] = useState("");
-  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"fresh" | "clone">("fresh"); const [demoUrl, setDemoUrl] = useState(""); const [stepText, setStepText] = useState(""); const [oldSite, setOldSite] = useState(""); const [reading, setReading] = useState(false); const [readSummary, setReadSummary] = useState("");
+  const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"fresh" | "clone" | "claude">("fresh"); const [demoUrl, setDemoUrl] = useState(""); const [stepText, setStepText] = useState(""); const [oldSite, setOldSite] = useState(""); const [reading, setReading] = useState(false); const [readSummary, setReadSummary] = useState("");
   const [restored, setRestored] = useState(false);
+  // "Build like Claude": the big prompt made from this form (readable and editable before the build), and the draft that fills in while the AI works
+  const [promptText, setPromptText] = useState(""); const [promptBusy, setPromptBusy] = useState(false); const [liveDraft, setLiveDraft] = useState("");
   const loadedFrom = useRef<string | null>(null);
   useEffect(() => { api(`/api/v1/admin/inspiration/${slug}`).then((r: Ref) => { setRef(r); }).catch((e) => toast(e.message, true)); }, [slug]); // eslint-disable-line
   // Restore once per slug, before the first autosave would otherwise overwrite it with the blank starting state.
@@ -126,23 +128,32 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
       setQs(r.questions); setQa({}); } catch (x) { setQErr((x as Error).message); } finally { setQBusy(false); } };
   // Making the website uses AI (1 to 3 minutes). It starts only from the "Create my website" button on the last step; Enter in a field
   // or any other form submit just moves to the next step (see `go` below).
-  const create = async () => { if (step !== STEPS.length - 1 || !ok || busy) return; setErr(""); setBusy(true);
+  const briefBody = () => {
+    const qaNotes = (qs ?? []).map((q) => qa[q.key]?.trim()).map((a, i) => a && `${(qs as Question[])[i].question} ${a}`).filter(Boolean).join("\n");
+    return { name: f.name, kind: f.purpose, about: f.about, audience: f.audience, services: f.services, tone: f.tone, mode: f.mode, goals: f.goals,
+      color: f.color, pages: f.pages, features: f.features, notes: [qaNotes, f.extra].filter(Boolean).join("\n").slice(0, 1200), pains: (f.pains ?? "").slice(0, 1200), different: (f.different ?? "").slice(0, 600), limits: (f.limits ?? "").slice(0, 400), phone: f.phone, email: f.email, whatsapp: f.whatsapp, address: f.address,
+      social: f.social, language: f.language, inspiration: `Reference: ${ref?.name}`, fidelity: f.fidelity || "close", imageStyle: f.imageStyle || "reference" };
+  };
+  const route = how === "clone" ? "clone" : how === "claude" ? "claude" : "fresh";
+  /** The big prompt the long AI works from, made from this form. Free (no AI call); the person can read and change it before building. */
+  const showPrompt = async () => { setPromptBusy(true); setErr("");
+    try { const r = await api(`/api/v1/admin/inspiration/${slug}/claude`, { method: "POST", body: { name: f.name.trim(), brief: briefBody(), existing: f.existing, clientSite: oldSite.trim(), logo: logo ?? undefined, images: imgs, screens, promptOnly: true } }); setPromptText(r.prompt); }
+    catch (x) { setErr((x as Error).message); } finally { setPromptBusy(false); } };
+  const create = async () => { if (step !== STEPS.length - 1 || !ok || busy) return; setErr(""); setBusy(true); setLiveDraft("");
     try {
-      const qaNotes = (qs ?? []).map((q) => qa[q.key]?.trim()).map((a, i) => a && `${(qs as Question[])[i].question} ${a}`).filter(Boolean).join("\n");
-      const d = await api(`/api/v1/admin/inspiration/${slug}/${how === "clone" ? "clone" : "fresh"}`, { method: "POST", body: { name: f.name.trim(), recolor: f.color !== DEFAULT_F.color, ...(how === "clone" && demoUrl.trim() ? { demoUrl: demoUrl.trim() } : {}),
-        brief: { name: f.name, kind: f.purpose, about: f.about, audience: f.audience, services: f.services, tone: f.tone, mode: f.mode, goals: f.goals,
-          color: f.color, pages: f.pages, features: f.features, notes: [qaNotes, f.extra].filter(Boolean).join("\n").slice(0, 1200), pains: (f.pains ?? "").slice(0, 1200), different: (f.different ?? "").slice(0, 600), limits: (f.limits ?? "").slice(0, 400), phone: f.phone, email: f.email, whatsapp: f.whatsapp, address: f.address,
-          social: f.social, language: f.language, inspiration: `Reference: ${ref?.name}`, fidelity: f.fidelity || "close", imageStyle: f.imageStyle || "reference" },
-        existing: f.existing, colors: f.color2 ? [f.color2] : [], logo: logo ?? undefined, images: imgs, ...(how === "fresh" ? { screens } : {}) } });
+      const d = await api(`/api/v1/admin/inspiration/${slug}/${route}`, { method: "POST", body: { name: f.name.trim(), recolor: true, ...(how === "clone" && demoUrl.trim() ? { demoUrl: demoUrl.trim() } : {}),
+        brief: briefBody(), existing: f.existing, colors: f.color2 ? [f.color2] : [], logo: logo ?? undefined, images: imgs, ...(how !== "clone" ? { screens } : {}),
+        ...(how === "claude" ? { clientSite: oldSite.trim(), prompt: promptText } : {}) } });
       let id: string = d.id;
-      if (d.job) {   // the copy runs in the background; ask how it is going until it is done
+      if (d.job) {   // the work runs in the background; ask how it is going until it is done
+        const limit = how === "claude" ? 3 * 3600 : 1500;
         for (let waited = 0; ; waited += 3) {
           await new Promise((r) => setTimeout(r, 3000));
-          const j = await api(`/api/v1/admin/inspiration/${slug}/${how === "clone" ? "clone" : "fresh"}?job=${d.job}`);
-          setStepText(j.step ?? "");
-          if (j.state === "error") throw new Error(j.error || "The copy failed.");
+          const j = await api(`/api/v1/admin/inspiration/${slug}/${route}?job=${d.job}`);
+          setStepText(j.step ?? ""); if (j.draftId) setLiveDraft(j.draftId);
+          if (j.state === "error") throw new Error(j.error || "The build failed.");
           if (j.state === "done") { id = j.draftId; break; }
-          if (waited > 1500) throw new Error("This is taking much longer than expected. Check the Drafts list in a few minutes.");
+          if (waited > limit) throw new Error("This is taking much longer than expected. Check the Drafts list in a few minutes.");
         }
       }
       clearSaved(slug); toast("Draft created"); router.push(`/drafts/${id}`);
@@ -160,7 +171,9 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
     {restored && <div className="card" role="status" style={{ margin: "0 0 18px", maxWidth: 680, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
       <span>Picked up where you left off — your answers were saved on this device. <small className="mut">(Any logo or photos you&apos;d picked need adding again.)</small></span>
       <button type="button" className="btn sm" onClick={startOver}>Start over instead</button></div>}
-    {busy && <div className="card" role="status" style={{ margin: "14px 0", maxWidth: 680 }}><b>The AI is designing your website. This takes 1 to 3 minutes. Please keep this page open.</b><div className="skel" aria-busy="true" style={{ marginTop: 10 }}><div /><div /></div></div>}
+    {busy && <div className="card" role="status" style={{ margin: "14px 0", maxWidth: 680 }}><b>{how === "claude" ? "The AI is studying the reference and building your website. This takes 20 to 40 minutes. You can keep working: the draft fills in as it goes." : "The AI is designing your website. This takes 1 to 3 minutes. Please keep this page open."}</b>
+      {liveDraft && <p style={{ margin: "8px 0 0" }}><a className="btn sm" href={`/drafts/${liveDraft}`} target="_blank" rel="noopener noreferrer">Watch the preview</a> <small className="mut">Opens the draft in a new tab; reload it to see the latest.</small></p>}
+      <div className="skel" aria-busy="true" style={{ marginTop: 10 }}><div /><div /></div></div>}
     <div className="redesign-wrap" style={{ display: "grid", gridTemplateColumns: "minmax(0,680px) minmax(240px,300px)", gap: 24, alignItems: "start" }}>
     <form onSubmit={go} onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); if (step < STEPS.length - 1) next(); } }}>
       <Stepper step={step} furthest={furthest} onJump={goTo} />
@@ -257,6 +270,8 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
 
         {last && <fieldset style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 14, margin: "18px 0 0" }}>
           <legend style={{ fontSize: 14, fontWeight: 600, padding: "0 6px" }}>How should it be made?</legend>
+          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "6px 0", cursor: "pointer" }}><input type="radio" name="how" checked={how === "claude"} onChange={() => setHow("claude")} style={{ marginTop: 4 }} />
+            <span><b>Build like Claude</b> <span className="mk-badge" style={{ marginLeft: 6 }}>Best quality</span><small className="mut" style={{ display: "block" }}>One long AI worker gets a full prompt made from this form. It opens {ref?.name ?? "the reference"} in a real browser and scrolls through it, reads your current website, builds every page in your colours and fonts with matching animations (and your product screen in code), then looks at its own result and fixes it, again and again. About 20 to 40 minutes. Needs the Claude AI key.</small></span></label>
           <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "6px 0", cursor: "pointer" }}><input type="radio" name="how" checked={how === "fresh"} onChange={() => setHow("fresh")} style={{ marginTop: 4 }} />
             <span><b>A fresh website in this design, written from my content</b> <span className="mk-badge" style={{ marginLeft: 6 }}>Recommended</span><small className="mut" style={{ display: "block" }}>The AI studies {ref?.name ?? "the reference"} (its look, layout feel and animation) and builds a brand-new site with your pages, your words, your colour and your logo. Works for every reference. About 3 to 8 minutes.</small></span></label>
           {!!ref?.preview && <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "6px 0", cursor: "pointer" }}><input type="radio" name="how" checked={how === "clone"} onChange={() => setHow("clone")} style={{ marginTop: 4 }} />
@@ -267,11 +282,18 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
             <small className="mut" style={{ display: "block", marginTop: 6 }}>ThemeForest hides the real website behind a security check that only a person in a browser can pass, so the CMS cannot read it for you. Three steps, once per template: <b>1.</b> press the button below, <b>2.</b> on that page press the small <b>×</b> (&ldquo;Remove frame&rdquo;) at the top right, <b>3.</b> copy the address of the website that is shown and paste it above. It is remembered for this template.</small>
             {ref?.preview && <a className="btn sm" href={ref.preview} target="_blank" rel="noopener noreferrer" style={{ marginTop: 8 }}>Open the live preview in a new tab</a>}</div>}
         {last && how === "clone" && /(full_screen_preview|screenfull|preview\/iframe)/i.test(ref?.preview ?? "") && !/^https:\/\/\S+\.\S+/.test(demoUrl.trim()) && <p role="status" style={{ margin: "10px 0 0", fontSize: 13, color: "#b45309" }}>The button is waiting for the template&apos;s live demo address (the box above). Paste it and the button turns on.</p>}
+        {last && how === "claude" && <div className="field" style={{ marginTop: 14 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><button type="button" className="btn sm" disabled={!ok || promptBusy || busy} onClick={showPrompt}>{promptBusy ? <><Loader2 size={13} className="spin" /> Writing the prompt…</> : promptText ? "Make the prompt again from the form" : "See the prompt"}</button>
+            <small className="mut">Free: no AI is used to write it. Read it and change anything before you build.</small></div>
+          {promptText && <><label htmlFor="r-prompt" style={{ display: "block", marginTop: 10 }}>The prompt the AI will work from</label>
+            <textarea id="r-prompt" rows={16} value={promptText} onChange={(e) => setPromptText(e.target.value)} style={{ fontFamily: "ui-monospace, monospace", fontSize: 12.5 }} />
+            <small className="mut">When the build starts, the measured facts and screenshots of the reference are added below this.</small></>}
+        </div>}
         {busy && stepText && <p role="status" aria-live="polite" style={{ margin: "12px 0 0", fontSize: 13.5 }}><Loader2 size={14} style={{ verticalAlign: -2, marginRight: 6 }} className="spin" />{stepText}</p>}
         {err && <p className="err-text" role="alert">{err}</p>}
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 20, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
           <button type="button" className="btn" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}><ArrowLeft size={14} /> Back</button>
-          {last ? <button type="button" className="btn dark" disabled={!ok || busy || (how === "clone" && /(full_screen_preview|screenfull|preview\/iframe)/i.test(ref?.preview ?? "") && !/^https:\/\/\S+\.\S+/.test(demoUrl.trim()))} onClick={create}><Sparkles size={15} /> {busy ? (how === "fresh" ? "Building…" : "Working…") : how === "clone" ? "Copy it and use my content" : "Create my website"}</button>
+          {last ? <button type="button" className="btn dark" disabled={!ok || busy || (how === "clone" && /(full_screen_preview|screenfull|preview\/iframe)/i.test(ref?.preview ?? "") && !/^https:\/\/\S+\.\S+/.test(demoUrl.trim()))} onClick={create}><Sparkles size={15} /> {busy ? (how === "clone" ? "Working…" : "Building…") : how === "clone" ? "Copy it and use my content" : how === "claude" ? "Generate like Claude" : "Create my website"}</button>
             : <button type="button" className="btn dark" disabled={!stepReady[step]} onClick={next}>Next <ArrowRight size={14} /></button>}
         </div>
       </div>
