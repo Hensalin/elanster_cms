@@ -1,5 +1,5 @@
 /* One place that actually talks to an AI provider — every other file (aisite.ts, inspiration.ts, aiquestions.ts) asks
-   this for plain text back and never touches a provider's wire format directly. Two providers are supported:
+   this for plain text back and never touches a provider's wire format directly. Three providers are supported (the third is any OpenAI-style endpoint, which covers the free OpenRouter, Groq and Cerebras):
    Anthropic (ANTHROPIC_API_KEY, the stronger model for design, planning and page writing) and Gemini (GEMINI_API_KEY,
    Google AI Studio has a free tier). If both keys are set, Anthropic is used first and Gemini is the fallback when
    Anthropic is busy or out of quota; set AI_PROVIDER=gemini to force Gemini instead. Small jobs can ask for a cheaper
@@ -11,17 +11,15 @@ export type AIMessage = { role: "user" | "assistant"; content: string; images?: 
 export type AIResult = { text: string; truncated: boolean };
 export type AITier = "main" | "small";
 
-export const hasAiKey = () => !!(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY);
-const provider = (): "gemini" | "anthropic" | null => {
-  const forced = process.env.AI_PROVIDER?.toLowerCase();
-  if (forced === "anthropic" && process.env.ANTHROPIC_API_KEY) return "anthropic";
-  if (forced === "gemini" && process.env.GEMINI_API_KEY) return "gemini";
-  if (process.env.ANTHROPIC_API_KEY) return "anthropic";
-  if (process.env.GEMINI_API_KEY) return "gemini";
-  return null;
+type Prov = "gemini" | "anthropic" | "compat";
+const has: Record<Prov, () => boolean> = { anthropic: () => !!process.env.ANTHROPIC_API_KEY, gemini: () => !!process.env.GEMINI_API_KEY, compat: () => !!(process.env.OPENAI_COMPAT_API_KEY && process.env.OPENAI_COMPAT_BASE_URL && process.env.OPENAI_COMPAT_MODEL) };
+export const hasAiKey = () => has.anthropic() || has.gemini() || has.compat();
+/** Providers that have a key, in the order they are tried: the forced one (AI_PROVIDER) first, then Anthropic, Gemini, and the OpenAI-compatible one (OpenRouter, Groq, Cerebras...). */
+const chain = (): Prov[] => {
+  const forced = process.env.AI_PROVIDER?.toLowerCase() as Prov | undefined;
+  const base: Prov[] = ["anthropic", "gemini", "compat"];
+  return [...(forced && base.includes(forced) ? [forced] : []), ...base].filter((p, i, a) => a.indexOf(p) === i && has[p]());
 };
-const other = (p: "gemini" | "anthropic"): "gemini" | "anthropic" | null =>
-  p === "anthropic" ? (process.env.GEMINI_API_KEY ? "gemini" : null) : (process.env.ANTHROPIC_API_KEY ? "anthropic" : null);
 const anthropicModel = (tier: AITier) => tier === "small"
   ? (process.env.ANTHROPIC_SMALL_MODEL || process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5")
   : (process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5");
@@ -80,6 +78,23 @@ async function askAnthropic(system: string, messages: AIMessage[], maxTokens: nu
   return { text, truncated: j.stop_reason === "max_tokens" };
 }
 
+/** Any OpenAI-style chat endpoint: OpenRouter, Groq, Cerebras, Mistral, GitHub Models... (OPENAI_COMPAT_BASE_URL e.g. https://openrouter.ai/api/v1). Pictures are sent only when the model takes them. */
+async function askCompat(system: string, messages: AIMessage[], maxTokens: number, timeoutMs: number, tier: AITier): Promise<AIResult> {
+  const base = process.env.OPENAI_COMPAT_BASE_URL!.replace(/\/+$/, "");
+  const model = tier === "small" ? (process.env.OPENAI_COMPAT_SMALL_MODEL || process.env.OPENAI_COMPAT_MODEL!) : process.env.OPENAI_COMPAT_MODEL!;
+  const msgs = [{ role: "system", content: system }, ...messages.map((m) => (m.images?.length ? { role: m.role, content: [...m.images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.type};base64,${i.b64}` } })), { type: "text", text: m.content }] } : { role: m.role, content: m.content }))];
+  let res: Response;
+  try {
+    res = await fetch(`${base}/chat/completions`, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
+      headers: { authorization: `Bearer ${process.env.OPENAI_COMPAT_API_KEY}`, "content-type": "application/json" },
+      body: JSON.stringify({ model, max_tokens: maxTokens, messages: msgs }) });
+  } catch { throw new Error("Could not reach the AI service (or it took too long). Try again."); }
+  if (!res.ok) throw statusError(res.status, "The free AI provider");
+  const j = (await res.json()) as { choices?: { message?: { content?: string }; finish_reason?: string }[] };
+  const c = j.choices?.[0];
+  return { text: c?.message?.content ?? "", truncated: c?.finish_reason === "length" };
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const BACKOFF_MS = [4000, 10000]; // two retries: wait 4s, then 10s, before giving up
 
@@ -89,27 +104,26 @@ const BACKOFF_MS = [4000, 10000]; // two retries: wait 4s, then 10s, before givi
     in practice) is retried a couple of times with a short wait, so a passing spike of demand doesn't surface as a
     failure to whoever is waiting on it. */
 export async function askAI(opts: { system: string; messages: AIMessage[]; maxTokens: number; timeoutMs?: number; tier?: AITier }): Promise<AIResult> {
-  const p = provider();
+  const order = chain();
   const timeoutMs = opts.timeoutMs ?? 120_000;
   const tier: AITier = opts.tier ?? "main";
-  if (!p) throw new Error("The AI is not connected yet. Add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY to the backend settings.");
-  const call = (which: "gemini" | "anthropic") => which === "gemini"
+  if (!order.length) throw new Error("The AI is not connected yet. Add GEMINI_API_KEY (free), OPENAI_COMPAT_* (OpenRouter, Groq, Cerebras: free) or ANTHROPIC_API_KEY to the backend settings.");
+  const call = (which: Prov) => which === "gemini"
     ? askGemini(opts.system, opts.messages, opts.maxTokens, timeoutMs, process.env.GEMINI_API_KEY!, geminiModel(tier))
+    : which === "compat" ? askCompat(opts.system, opts.messages, opts.maxTokens, timeoutMs, tier)
     : askAnthropic(opts.system, opts.messages, opts.maxTokens, timeoutMs, process.env.ANTHROPIC_API_KEY!, anthropicModel(tier));
   let first: unknown;
   for (let attempt = 0; ; attempt++) {
-    try { return await call(p); }
+    try { return await call(order[0]); }
     catch (e) {
       first = e;
       if (!(e instanceof BusyError) || attempt >= BACKOFF_MS.length) break;
       await sleep(BACKOFF_MS[attempt]);
     }
   }
-  // The chosen provider is still busy: use the other provider when its key exists, so a quota or an outage does not stop the job.
-  const fallback = other(p);
-  if (fallback) { try { return await call(fallback); } catch { /* the first error is the one to report */ } }
-  // If Gemini was the first choice, its other model may still answer even when the first is overloaded.
-  if (first instanceof BusyError && p === "gemini") {
+  // The first provider is busy or out of quota: the next ones with a key take over, so a quota or an outage does not stop the job.
+  for (const p of order.slice(1)) { try { return await call(p); } catch { /* the first error is the one to report */ } }
+  if (first instanceof BusyError && order[0] === "gemini") {
     try { return await askGemini(opts.system, opts.messages, opts.maxTokens, timeoutMs, process.env.GEMINI_API_KEY!, process.env.GEMINI_FALLBACK_MODEL || "gemini-3.8-flash"); } catch { /* the first error is the one to report */ }
   }
   throw first;

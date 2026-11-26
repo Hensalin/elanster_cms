@@ -12,6 +12,7 @@ import { relinkDead } from "./clonebrand";
 import { enforceBrand } from "./brand";
 import { bindContacts } from "./contactbind";
 import { probeSite } from "./sitecheck";
+import { fixLoop } from "./fixloop";
 import type { Ref } from "./framerrefs";
 
 /* A fresh website in a reference's design, written from the client's own content: the way it works when a person looks at a site and builds a new one.
@@ -144,6 +145,8 @@ Brand colour (use exactly as the accent): ${brief.color}`;
   const textFiles = files.filter((f) => !f.b64 && !/^(js|css)\/vendor\//.test(f.path)); const ok = checkFiles(textFiles.map((f) => ({ path: f.path, content: f.content })));
   if (!ok.ok) throw new Error(`The AI's site could not be used: ${ok.error}`);
   let out = relinkDead(files).files;
+  // the checks' findings (design, motion, phone, contrast) go back to the AI once or twice; a pass is kept only if the checks improve
+  { o.onStep?.("Checking the design and fixing what is off"); const fx = await fixLoop(out, brief, { onStep: o.onStep }); out = fx.files; notes.push(...fx.notes); }
   // the client's colour is the accent, even when the AI chose a different main colour
   if (/^#[0-9a-f]{6}$/i.test(brief.color ?? "")) { const b = enforceBrand(out, brief.color); out = b.files; notes.push(...b.notes); }
   // a picture a page names that is not one of the assets is pointed at an asset that fits, never left broken
