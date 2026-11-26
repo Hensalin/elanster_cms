@@ -64,3 +64,12 @@ test("real browser: a live page is looked at from the top, scrolled and on a pho
     const bad = await shootUrl("http://127.0.0.1:1/"); assert.equal(bad.shots.length, 0); assert.match(bad.error ?? "", /https/);
   } finally { srv.close(); }
 });
+
+test("stock photo searches fit the kind of client, and sites carried by product screens get none", async () => {
+  const { photoQueries } = await import("../src/lib/prompts");
+  assert.deepEqual(photoQueries("SaaS project management tool"), []);
+  assert.deepEqual(photoQueries("online shop"), []);
+  assert.ok(photoQueries("Baptist church website").every((q) => /church/i.test(q)));
+  assert.ok(photoQueries("dental clinic").every((q) => !/church|worship|prayer|congregation/i.test(q)));
+  assert.ok(photoQueries("plumbing company").length > 0 && photoQueries("plumbing company").every((q) => !/worship|prayer/i.test(q)));
+});

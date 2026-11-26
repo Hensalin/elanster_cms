@@ -317,9 +317,9 @@ export async function renderCheck(files: DraftFile[], o: { id?: string; deep?: b
 
 /** Runs a script inside the draft opened in a real browser and returns what it returned. For behaviour that needs real frames and scrolling (a stepper following the scroll, tabs
     switching, a counter running): the script is an async expression, it may scroll and click, and its result must be JSON. Returns null when no browser is installed. */
-export async function evalInSite(files: DraftFile[], expression: string, o: { width?: number; height?: number; timeoutMs?: number } = {}): Promise<{ available: boolean; value?: unknown; error?: string }> {
+export async function evalInSite(files: DraftFile[], expression: string, o: { width?: number; height?: number; timeoutMs?: number; page?: string } = {}): Promise<{ available: boolean; value?: unknown; error?: string }> {
   const bin = await browserPath(); if (!bin) return { available: false };
-  const home = homePath(files) || htmlPages(files)[0]?.path;
+  const home = o.page || homePath(files) || htmlPages(files)[0]?.path;
   if (!home) return { available: true, error: "The site has no page to open." };
   const dir = await mkdtemp(join(tmpdir(), "elanstercms-eval-")); const profile = join(dir, ".profile");
   let server: Server | null = null; let browser: ChildProcess | null = null; let cdp: Cdp | null = null;

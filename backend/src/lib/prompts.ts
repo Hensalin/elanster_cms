@@ -82,3 +82,16 @@ Say whether this is a new project or a change to an existing one. For an existin
 /** Added to the plan: the page must move with a reason, using the kit and libraries only where the design needs them. */
 export const MOTION_PLAN = `MOTION PLAN
 Plan how the site moves, from what the reference really does. Pick "motion" modules from the MOTION KIT list for what the design uses: stepper for a step-by-step product story with a sticky list, tabs to switch between product screens, filter for a list people can narrow, counters and bars only for figures the client gave, marquee for a strip of real names, reveal for entrances, parallax for one hero picture, header for a header that reacts. Choose libraries only for what the kit cannot do (chart for real charts in a dashboard, splitting for line or word reveals). Every moving part needs a reason; do not choose everything.`;
+
+/** Stock photo searches that fit the kind of client. A church gets church scenes; sites carried by product screens, products or the owner's own work get none (filler photos are what makes them look generic). */
+export const photoQueries = (kind: string | undefined): string[] => {
+  const id = siteTypeOf(kind).id; const k = (kind ?? "").replace(/\b(website|site|company|business)\b/gi, "").trim().slice(0, 40);
+  switch (id) {
+    case "church": return [`${k || "church"} interior`, `${k || "church"} congregation`, `${k || "church"} community gathering`, `${k || "church"} prayer`, `${k || "church"} children`, `${k || "church"} worship`];
+    case "saas": case "ecommerce": case "portfolio": return [];
+    case "agency": return ["design studio workspace", "creative team meeting", "designer desk sketches"];
+    case "healthcare": return ["clinic reception", "doctor patient consultation", "medical team"];
+    case "restaurant": return ["restaurant interior", "chef kitchen cooking", "food table sharing"];
+    default: return ["small business team office", "office meeting table", "shop owner working"];
+  }
+};

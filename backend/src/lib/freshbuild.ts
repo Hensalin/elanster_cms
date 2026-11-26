@@ -19,8 +19,9 @@ import { deliveryReport } from "./report";
 import { renderCheck } from "./rendercheck";
 import { finalVerify } from "./finalverify";
 import { safeDataUris } from "./htmlfix";
+import { behaviourChecks } from "./sitebehaviour";
 import { buildContract, contractText, type Contract } from "./contract";
-import { ANTI_SLOP, ARCHITECTURE, CONTENT_MAPPING, CONTENT_RESEARCH, DESIGN_SKILLS, FUNCTIONAL, IMAGES, EXISTING_PROJECT, MISSING_RULE, OUTPUT_TYPE, PAGE_COUNT, REFERENCE_ANALYSIS, SECTION_HINT, SEO_PERFORMANCE, MOTION_PLAN, SOURCES, siteTypeOf } from "./prompts";
+import { ANTI_SLOP, ARCHITECTURE, CONTENT_MAPPING, CONTENT_RESEARCH, DESIGN_SKILLS, FUNCTIONAL, IMAGES, EXISTING_PROJECT, MISSING_RULE, OUTPUT_TYPE, PAGE_COUNT, REFERENCE_ANALYSIS, SECTION_HINT, SEO_PERFORMANCE, MOTION_PLAN, SOURCES, photoQueries, siteTypeOf } from "./prompts";
 import type { Ref } from "./framerrefs";
 
 /* A fresh website in a reference's design, written from the client's own content: the way it works when a person looks at a site and builds a new one.
@@ -61,8 +62,9 @@ Rules: build exactly the client's chosen pages in their order, named as the clie
 const FOUNDATION_BASE = `Write the SHARED foundation of the website from the plan. Output ONLY these files, each in the file format:
 - css/style.css: the complete design system (the client's accent colour is given in the brief as 'Brand colour': use exactly that value as the accent/primary custom property, derive lighter and darker shades from it, and make every piece of text and every icon pass 4.5:1 contrast against the background it sits on, ESPECIALLY the header links both over the hero and once the header turns solid) and all shared and page styles for every section kind in the plan: custom properties for colours, fonts, radii, spacing and motion; layout; header and footer; buttons; cards; forms; the motion system classes (data-reveal variants, hero load sequence, header behaviour, hover states) and the responsive rules for 360, 768, 1024 and 1440 pixels. No comments, no unused CSS.
 - js/main.js: the motion and interaction script (reveals with one IntersectionObserver, header behaviour, mobile menu, counters only for supplied numbers, parallax on the hero picture, reduced-motion respected). Content must stay visible without JavaScript.
-- _head.html: the tags that go inside <head> after the title and description (meta viewport and theme-color, the Google Fonts link with preconnect, the stylesheet link, favicon link to images/logo if a logo asset exists).
+- _head.html: the tags that go inside <head> after the title and description (meta viewport and theme-color, the Google Fonts link with preconnect, the stylesheet link, a favicon link: rel="icon" href="favicon.svg" type="image/svg+xml" (or images/logo if a logo asset exists)).
 - _header.html: the site header with the logo (the logo asset if there is one, otherwise the business name set in type), and the menu; put the exact text {{NAV}} where the menu list items go; each item will be <li><a href="...">Name</a></li>. Include the mobile menu button.
+- favicon.svg: a small drawn favicon in the client's colours, as a plain SVG file (never a data address in the head).
 - _footer.html: the footer with the business name, address, opening or service times, contact links (tel and mailto) and social links, only from the brief; the same facts as the rest of the site.
 Use relative links and paths. No external scripts. No code comments.`;
 
@@ -80,7 +82,8 @@ const fallbackPlan = (brief: Brief): Plan => ({ design: "A clean, modern website
 
 export type FreshResult = { files: DraftFile[]; notes: string[]; plan: Plan; report: string; contract: Contract };
 export async function freshBuild(ref: Ref, brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; screens?: Upload[]; onStep?: (s: string) => void } = {}): Promise<FreshResult> {
-  const step = o.onStep ?? (() => {}); const notes: string[] = []; const files: DraftFile[] = []; const assets: Asset[] = [];
+  const t0 = Date.now(); const marks: [string, number][] = [];
+  const step = (s: string) => { marks.push([s, Date.now()]); o.onStep?.(s); }; const notes: string[] = []; const files: DraftFile[] = []; const assets: Asset[] = [];
   const SYS = skillsFor(brief.kind);   // the master prompt for this kind of client (a church keeps it unchanged)
   // every plan, foundation and page call goes through here, so what the provider really reported (tokens, cache reads) is counted, not assumed
   const usage = { calls: 0, input: 0, output: 0, cached: 0 };
@@ -94,8 +97,7 @@ Brand colour (use exactly as the accent): ${brief.color}`;
   (o.images ?? []).forEach((im, i) => { const p = `images/photo-${i + 1}.${EXT[im.type]}`; files.push({ path: p, content: im.b64, b64: true }); assets.push({ path: p, about: `the client's own photo ("${im.name.replace(/[^\w .-]/g, "").slice(0, 40)}")` }); });
   const wantStock = Math.max(0, 8 - (o.images?.length ?? 0)); const credits: string[] = [];
   if (wantStock) {
-    const kind = brief.kind.replace(/\b(website|site|company|business)\b/gi, "").trim().slice(0, 40) || "community";
-    for (const q of [`${kind} interior`, `${kind} congregation`, `${kind} community gathering`, `${kind} prayer`, `${kind} children`, `${kind} worship`]) {
+    for (const q of photoQueries(brief.kind)) {   // searches that fit this kind of client; none for sites carried by product screens
       if (credits.length >= wantStock) break;
       try { for (const p of await findStockPhotos(q, 3)) { if (credits.length >= wantStock || files.some((f) => f.content === p.content)) continue; const path = `images/online-${credits.length + 1}.${/\.png$/i.test(p.path) ? "png" : /\.webp$/i.test(p.path) ? "webp" : "jpg"}`; files.push({ path, content: p.content, b64: true }); credits.push(p.credit); assets.push({ path, about: `a free online photo, ${p.credit.split(" by ")[0].replace(/^"|"$/g, "").slice(0, 70)}` }); } } catch { /* the search is a nice-to-have */ }
     }
@@ -163,6 +165,8 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
   const css = get("css/style.css"), js = get("js/main.js"), head = get("_head.html"), header = get("_header.html"), footer = get("_footer.html");
   if (css.length < 400 || header.length < 40) throw new Error("The AI did not return a usable design. Try again.");
   files.push({ path: "css/style.css", content: css }, { path: "js/main.js", content: js });
+  // the other plain files the foundation wrote (the favicon the head links to, robots.txt, a 404 page) are kept; before this the favicon link pointed at a file that was never saved
+  for (const x of base) if (/^(favicon\.svg|robots\.txt|404\.html|site\.webmanifest)$/.test(x.path) && x.content.trim() && !files.some((y) => y.path === x.path)) files.push({ path: x.path, content: x.content });
 
   // 4) pages, three at a time
   const written = new Map<string, { html: string; css: string }>(); let done = 0;
@@ -217,6 +221,12 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
   // a real browser test of the finished site (when this machine has Chrome or Edge); the report says exactly what ran and what did not
   let render: Awaited<ReturnType<typeof renderCheck>> | undefined;
   try { o.onStep?.("Testing the finished site in a browser"); render = await renderCheck(out, { shots: false }); } catch { render = undefined; }
+  const secs = (a: number, b: number) => Math.round((b - a) / 100) / 10;
+  notes.push(`Build time ${secs(t0, Date.now())} s: ${marks.map(([s, t], i) => `${s.replace(/[….]+$/, "")} ${secs(t, marks[i + 1]?.[1] ?? Date.now())} s`).join("; ")}.`);
+  // the pages the AI wrote with the kit are USED in a real browser: tabs switch, steps follow the scroll, filters respond, no script errors
+  let behaviour: Awaited<ReturnType<typeof behaviourChecks>> | undefined;
+  try { o.onStep?.("Using the built pages in a browser"); behaviour = await behaviourChecks(out); } catch { behaviour = undefined; }
+  for (const c of behaviour?.checks ?? []) if (c.status !== "ok") notes.push(`Built page test: ${c.label}. ${c.detail}`);
   const tr = contract.technical_requirements;
-  return { files: out, notes, plan: { pages, design: plan.design }, report: deliveryReport(out, brief, notes, pages, { render, verify: verdicts, backend: { required: tr.backend_required, integrations: tr.integrations_not_configured, outputType: tr.output_type } }), contract };
+  return { files: out, notes, plan: { pages, design: plan.design }, report: deliveryReport(out, brief, notes, pages, { render, verify: verdicts, behaviour: behaviour?.available ? { checks: behaviour.checks, ran: behaviour.ran } : undefined, backend: { required: tr.backend_required, integrations: tr.integrations_not_configured, outputType: tr.output_type } }), contract };
 }

@@ -96,3 +96,16 @@ test("AI client: errors are classified, an empty reply is retried or falls back,
     assert.deepEqual(u.usage, { input: 105, output: 2, cached: 100 });
   } finally { globalThis.fetch = real; }
 });
+
+test("figures inside a product mockup are exempt only when the page labels them as sample data", () => {
+  const win = `<div class="ui-window"><b>68%</b> done, <b>41%</b> late, 7 of 9 on track</div>`;
+  const labelled = page(`${win}<p class="ui-sample">Sample data. Illustrations.</p>`);
+  const unlabelled = page(win);
+  const b = { name: "Northlight Studio", pages: ["Home"] };
+  assert.equal(finalVerify([{ path: "index.html", content: labelled }], b).find((x) => x.id === "verify-claims")?.status, "ok");
+  const u = finalVerify([{ path: "index.html", content: unlabelled }], b).find((x) => x.id === "verify-claims");
+  assert.equal(u?.status, "warn"); assert.match(u!.detail, /68%/);
+  // a claim outside the mockup is still checked on a labelled page
+  const outside = page(`${win}<p class="ui-sample">Sample data.</p><p>Trusted by 500+ clients.</p>`);
+  assert.equal(finalVerify([{ path: "index.html", content: outside }], b).find((x) => x.id === "verify-claims")?.status, "warn");
+});

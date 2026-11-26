@@ -18,4 +18,4 @@ export const POST = admin<Ctx>(async (req, c, user) => {
   const body = await req.json().catch(() => ({})) as { deep?: boolean; shots?: boolean };
   const r = await renderCheck(d.files as DraftFile[], { id: d.id, deep: !!body.deep, shots: body.shots !== false });
   return json({ available: r.available, checks: r.checks, screenshots: r.screenshots, error: r.error });
-});
+}, { superOnly: true });

@@ -1,0 +1,21 @@
+{
+  "design": "A calm, white product-led site in the manner of the reference: hairline borders instead of shadows, a near-black ink (#0f172a) for text and the primary button, the client's blue (#2563eb) only for small marks, links, the active step and chart bars. Inter for everything with tight tracking on the large headings (weight 600), and a two-tone heading habit: the claim in ink, the rest in muted slate. Radius 8px everywhere. Sections breathe on a 96px rhythm inside a 1200px container. The hero is the product itself: a large app window on a flat pale panel with a sidebar and switchable Timeline, Board and List screens. Below it a slow strip of what FlowDesk covers, then a sticky four-step list beside four different product screens (a filterable task list, a timeline, a workload view, a report), then the two plans as a ruled list and one dark closing band. Motion: entrances rise and slide in once, the header gains a hairline when scrolled, tabs and filters switch instantly, timeline and workload bars fill when seen, the step list follows the scroll, the strip moves slowly and stops for reduced motion.",
+  "libs": [],
+  "motion": ["reveal", "header", "stepper", "tabs", "filter", "bars", "marquee"],
+  "missing": ["What does the Team plan include beyond the free plan?", "Is there a demo booking link, or should visitors email you?"],
+  "output_type": "marketing_website",
+  "backend_required": false,
+  "integrations": ["Sign-in and the product itself are not part of this website", "A booking tool or form service for demos is not configured; the contact page uses the client's email"],
+  "assumptions": ["The product screens in the mockups are illustrative sample data, labelled as such"],
+  "reference": {
+    "observed_sections": ["header with logo, centred links and a dark button", "hero: heading in two tones, two buttons, large app window on a pale panel", "sticky four-step list beside product screens", "requests table with filter chips and status dots", "footer"],
+    "responsive_behaviour": ["the step list stacks above the panels on phones", "the app window narrows and its sidebar hides"],
+    "interactions": ["the active step follows the scroll", "filter chips switch the list", "script-driven entrance effects on many elements"],
+    "unavailable_information": ["hover states of buttons were not observed"]
+  },
+  "pages": [
+    { "file": "index.html", "name": "Home", "title": "FlowDesk | Project management for small teams", "description": "FlowDesk brings tasks, timelines and team workload into one workspace, so a small team sees what is planned, who is on it and what is late.", "purpose": "Show the product and get a demo request", "sections": ["Hero: heading, lede, two actions and the app window with Timeline, Board and List screens", "Strip: the four things FlowDesk covers, moving slowly", "How FlowDesk works: a sticky four-step list beside four product screens", "Plans in two lines with a link to pricing", "Closing band: book a demo"], "images": [] },
+    { "file": "pricing.html", "name": "Pricing", "title": "Pricing | FlowDesk", "description": "A free plan for up to five people and a Team plan at $12 per user per month, billed monthly. Cancel any time and export your data as CSV.", "purpose": "State the two plans and what FlowDesk is not", "sections": ["Heading and the two plans as a ruled list", "What every workspace includes (the four features)", "What FlowDesk is not, and data export"], "images": [] },
+    { "file": "contact.html", "name": "Contact", "title": "Contact | FlowDesk", "description": "Book a demo or ask a question. Email hello@flowdesk.test, call +44 20 7946 0958 or write to 14 Mill Street, Leith, Edinburgh.", "purpose": "Let a visitor reach the team", "sections": ["Heading and the three ways to reach FlowDesk", "A short message form that opens the visitor's email app"], "images": [] }
+  ]
+}

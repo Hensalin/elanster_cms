@@ -95,6 +95,7 @@ export async function findPosts(base: string, htmls: string[]): Promise<FoundPos
   for (const html of htmls) for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
     try {
       const walk = (n: unknown): void => { if (!n || typeof n !== "object") return; if (Array.isArray(n)) { n.forEach(walk); return; }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const o = n as Record<string, any>; const t = ([] as string[]).concat(o["@type"] ?? []);
         if (t.some((x) => /BlogPosting|Article|NewsArticle/.test(x)) && o.headline) {
           const url = String(o.url ?? o["@id"] ?? "").replace(/#.*$/, "");
@@ -152,7 +153,7 @@ export async function findCopies(websiteId: string) {
   // A copy: named "article-…<x>" while article <x> exists, or named "article-…" with a whole published CMS page as its text
   // (back link + "Keep reading" cards), which only the old sync could produce.
   const wholePage = (c: string) => /art__back|All articles/.test(c) && /Keep reading/.test(c);
-  const articles = blogs.filter((b) => b.slug !== baseSlug(b.slug) && (real.has(baseSlug(b.slug)) || wholePage(b.content ?? ""))).map(({ content: _c, ...b }) => b);
+  const articles = blogs.filter((b) => b.slug !== baseSlug(b.slug) && (real.has(baseSlug(b.slug)) || wholePage(b.content ?? ""))).map(({ content: _c, ...b }) => (void _c, b));
   const pages = (await db.select({ id: schema.pages.id, slug: schema.pages.slug }).from(schema.pages).where(and(eq(schema.pages.websiteId, websiteId), isNull(schema.pages.deletedAt))))
     .filter((p) => /^article-/.test(p.slug) && real.has(baseSlug(p.slug)));
   return { articles, pages };

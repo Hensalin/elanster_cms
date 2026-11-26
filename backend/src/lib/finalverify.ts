@@ -16,6 +16,8 @@ type BriefLike = { name?: string; pages?: string[]; phone?: string; email?: stri
 const isEl = (n: AnyNode): n is Element => n.type === "tag";
 const walk = (ns: AnyNode[], f: (e: Element) => void) => { for (const n of ns) { if (!isEl(n)) continue; f(n); walk(n.children, f); } };
 const textOf = (n: AnyNode): string => (n.type === "text" ? (n as unknown as { data: string }).data : isEl(n) && !/^(script|style|svg|noscript)$/.test(n.name) ? n.children.map(textOf).join(" ") : "");
+/** Text without the product mockups (windows, phones, floating cards): their figures are sample data, allowed only when the page says so. */
+const textNoMockups = (n: AnyNode): string => (n.type === "text" ? (n as unknown as { data: string }).data : isEl(n) && !/^(script|style|svg|noscript)$/.test(n.name) && !/\bui-(window|phone|float)\b/.test(n.attribs.class ?? "") ? n.children.map(textNoMockups).join(" ") : "");
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const digits = (s: string) => s.replace(/\D/g, "");
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_-]+/g, "-");
@@ -34,9 +36,11 @@ function pageInfo(files: DraftFile[]) {
         if (!wired) idle++;
       }
     });
-    const body = parseDocument(f.content).children; let text = "";
-    walk(body, (e) => { if (e.name === "body") text = flat(textOf(e)); });
-    return { path: f.path, text, forms, links, buttons, idle, quotes, html: f.content };
+    const body = parseDocument(f.content).children; let text = "", claimText = "";
+    // figures inside a product mockup are sample data: exempt only when the page says "Sample data" in a .ui-sample note, otherwise they are checked like any other claim
+    const labelled = /class="[^"]*\bui-sample\b/.test(f.content);
+    walk(body, (e) => { if (e.name === "body") { text = flat(textOf(e)); claimText = labelled ? flat(textNoMockups(e)) : text; } });
+    return { path: f.path, text, claimText, forms, links, buttons, idle, quotes, html: f.content };
   });
 }
 
@@ -85,8 +89,8 @@ export function finalVerify(files: DraftFile[], brief: BriefLike, o: { existingT
   const srcDigits = digits(src);
   const claims = new Set<string>();
   for (const p of pages) {
-    for (const m of p.text.matchAll(NUMBER_CLAIMS)) { const d = digits(m[0]); if (d && !srcDigits.includes(d) && !src.includes(m[0].toLowerCase())) claims.add(m[0].trim()); }
-    for (const m of p.text.matchAll(new RegExp(CLAIM_WORDS.source, "gi"))) if (!src.includes(m[0].toLowerCase())) claims.add(m[0].trim());
+    for (const m of p.claimText.matchAll(NUMBER_CLAIMS)) { const d = digits(m[0]); if (d && !srcDigits.includes(d) && !src.includes(m[0].toLowerCase())) claims.add(m[0].trim()); }
+    for (const m of p.claimText.matchAll(new RegExp(CLAIM_WORDS.source, "gi"))) if (!src.includes(m[0].toLowerCase())) claims.add(m[0].trim());
   }
   const fakeQuotes = pages.flatMap((p) => p.quotes).filter((q) => q.length > 20 && !src.includes(q.slice(0, 25).toLowerCase()));
   const sus = [...claims, ...fakeQuotes.map((q) => `a quote (“${q.slice(0, 30)}…”)`)];

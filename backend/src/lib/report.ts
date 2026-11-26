@@ -7,7 +7,7 @@ import { LIBS } from "./techcatalog";
 
 type Brief = Parameters<typeof probeSite>[1];
 
-export type ReportExtras = { verify?: { status: string; label: string; detail: string }[]; render?: { available: boolean; checks: { status: string; label: string; detail: string }[]; ran?: string[]; notRun?: string[] }; backend?: { required: boolean; integrations: string[]; outputType: string } };
+export type ReportExtras = { behaviour?: { checks: { status: string; label: string; detail: string }[]; ran: string[] }; verify?: { status: string; label: string; detail: string }[]; render?: { available: boolean; checks: { status: string; label: string; detail: string }[]; ran?: string[]; notRun?: string[] }; backend?: { required: boolean; integrations: string[]; outputType: string } };
 
 export function deliveryReport(files: DraftFile[], brief: Brief, notes: string[], pages: { file: string; name: string }[], x: ReportExtras = {}): string {
   const checks = probeSite(files, brief);
@@ -28,8 +28,10 @@ export function deliveryReport(files: DraftFile[], brief: Brief, notes: string[]
   // the final content and function check, before the draft is saved
   if (x.verify?.length) L.push("", "FINAL CHECK (content and function)", ...x.verify.map((v) => `- [${v.status === "ok" ? "pass" : v.status}] ${v.label}${v.status === "ok" ? "" : `: ${v.detail}`}`));
   // tests: only what really ran is reported as run
+  const beh = x.behaviour;
   const r = x.render;
   L.push("", "TESTS RUN", "- file, link, picture, phone-rule, motion, content, brand, contact and AI-look checks (from the files)");
+  if (beh?.ran.length) L.push(...beh.ran.map((t) => `- in a real browser, on the built pages: ${t}`), ...beh.checks.filter((c) => c.status !== "ok").map((c) => `- built page problem: ${c.label}. ${c.detail}`));
   if (r?.available) L.push(...(r.ran ?? []).map((t) => `- in a real browser: ${t}`), ...r.checks.filter((c) => c.status !== "ok").map((c) => `- browser found a problem: ${c.label}. ${c.detail}`));
   L.push("", "TESTS NOT RUN", ...(r?.available ? (r.notRun ?? []) : ["no browser was available on this server, so nothing was tested in a real browser (layout at phone sizes, mobile menu, keyboard, console errors)", ...(r?.notRun ?? ["form submission", "comparison of screenshots with the reference", "performance score (Lighthouse)"])]).map((t) => `- ${t}`));
   if (x.backend) L.push("", "BACKEND AND OUTSIDE SERVICES", `- Output type: ${x.backend.outputType}.`, ...(x.backend.required || x.backend.integrations.length ? [`- Needs a backend or service, NOT configured: ${x.backend.integrations.join(", ") || "see the plan"}. The interface is built; no backend operation is simulated.`] : ["- Nothing here needs a backend."]));
