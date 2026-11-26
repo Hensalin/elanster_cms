@@ -10,7 +10,7 @@ import { hit } from "@/lib/ratelimit";
 import { readJob, startJob } from "@/lib/jobs";
 
 export const maxDuration = 60;
-const body = z.object({ name: z.string().trim().min(2).max(80), brief: briefSchema, existing: buildBody.shape.existing, logo: buildBody.shape.logo, images: buildBody.shape.images });
+const body = z.object({ name: z.string().trim().min(2).max(80), brief: briefSchema, existing: buildBody.shape.existing, logo: buildBody.shape.logo, images: buildBody.shape.images, screens: buildBody.shape.images });
 type Ctx = { params: Promise<{ slug: string }> };
 
 /** How a fresh build that was started is going (the screen asks every few seconds). */
@@ -27,7 +27,7 @@ export const POST = admin<Ctx>(async (req, c, user) => {
   const d = body.parse(await req.json());
   if (await hit(`fresh:${user.id}`, 8, 3_600_000)) return fail("Limit reached: 8 new websites per hour. Try again later.", 429);
   const job = startJob(user.id, async (step) => {
-    const r = await freshBuild(ref, d.brief, { existing: d.existing, logo: d.logo, images: d.images, onStep: step });
+    const r = await freshBuild(ref, d.brief, { existing: d.existing, logo: d.logo, images: d.images, screens: d.screens, onStep: step });
     step("Saving the draft…");
     const source = { brief: d.brief, reference: { slug: ref.slug, name: ref.name, creator: ref.creator, url: ref.url, preview: ref.preview }, fresh: { design: r.plan.design, pages: r.plan.pages.map((p) => ({ file: p.file, name: p.name })), notes: r.notes, at: new Date().toISOString() } };
     const [saved] = await db.insert(schema.siteDrafts).values({ name: d.name, kind: "ai", source, files: r.files, createdBy: user.id }).returning({ id: schema.siteDrafts.id });

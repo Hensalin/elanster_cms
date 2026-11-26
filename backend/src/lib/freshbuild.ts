@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { DraftFile } from "@/db/schema";
-import { askAI } from "./ai";
+import { askAI, type AIImage } from "./ai";
 import type { briefSchema } from "./aibrief";
 import { checkFiles, parseFiles } from "./aisite";
 import { skillsFor } from "./universal";
@@ -16,6 +16,7 @@ import { fixLoop } from "./fixloop";
 import { agentEnabled, agentRefine } from "./agentrefine";
 import { deliveryReport } from "./report";
 import { renderCheck } from "./rendercheck";
+import { finalVerify } from "./finalverify";
 import { buildContract, contractText, type Contract } from "./contract";
 import { ANTI_SLOP, ARCHITECTURE, CONTENT_MAPPING, CONTENT_RESEARCH, DESIGN_SKILLS, FUNCTIONAL, IMAGES, EXISTING_PROJECT, MISSING_RULE, OUTPUT_TYPE, PAGE_COUNT, REFERENCE_ANALYSIS, SECTION_HINT, SEO_PERFORMANCE, SOURCES, siteTypeOf } from "./prompts";
 import type { Ref } from "./framerrefs";
@@ -75,9 +76,12 @@ async function jsonOf(text: string): Promise<Plan | null> {
 const fallbackPlan = (brief: Brief): Plan => ({ design: "A clean, modern website with a strong hero, generous spacing and a single accent colour.", pages: (brief.pages?.length ? brief.pages : ["Home", "About", "Services", "Contact"]).slice(0, 12).map((n, i) => ({ file: i === 0 ? "index.html" : `${slug(n)}.html`, name: n, title: `${n} | ${brief.name}`.slice(0, 60), description: `${n} at ${brief.name}${brief.address ? `, ${brief.address}` : ""}.`.slice(0, 155), purpose: n, sections: [] })) });
 
 export type FreshResult = { files: DraftFile[]; notes: string[]; plan: Plan; report: string; contract: Contract };
-export async function freshBuild(ref: Ref, brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; onStep?: (s: string) => void } = {}): Promise<FreshResult> {
+export async function freshBuild(ref: Ref, brief: Brief, o: { existing?: string; logo?: Upload; images?: Upload[]; screens?: Upload[]; onStep?: (s: string) => void } = {}): Promise<FreshResult> {
   const step = o.onStep ?? (() => {}); const notes: string[] = []; const files: DraftFile[] = []; const assets: Asset[] = [];
   const SYS = skillsFor(brief.kind);   // the master prompt for this kind of client (a church keeps it unchanged)
+  // every plan, foundation and page call goes through here, so what the provider really reported (tokens, cache reads) is counted, not assumed
+  const usage = { calls: 0, input: 0, output: 0, cached: 0 };
+  const ask: typeof askAI = async (opts) => { const r = await askRetry(opts); usage.calls++; usage.input += r.usage?.input ?? 0; usage.output += r.usage?.output ?? 0; usage.cached += r.usage?.cached ?? 0; return r; };
   const factText = `${facts(brief, o.existing ?? "")}
 Brand colour (use exactly as the accent): ${brief.color}`;
 
@@ -99,6 +103,10 @@ Brand colour (use exactly as the accent): ${brief.color}`;
   // 1) study the reference
   step("Studying the reference design…");
   const intel = await refIntel(ref);
+  // everything the model is shown: the reference's cover picture, then screenshots the client supplied (the reference's inner pages, or their own product screens such as a dashboard)
+  const screenPics: AIImage[] = (o.screens ?? []).map((s) => ({ type: s.type, b64: s.b64 }));
+  const shots: AIImage[] = [...(intel.cover ? [intel.cover] : []), ...screenPics].slice(0, 6);
+  const picNote = shots.length ? `ATTACHED PICTURES (${shots.length}): ${intel.cover ? "the first is the reference's cover picture; " : ""}${screenPics.length ? `${screenPics.length} screenshot(s) the client supplied of the reference's inner pages or of their own product screens, such as a dashboard. ` : ""}Look at them closely and note to yourself what you SEE: layout, sections, components, navigation, colours, density, chart and table types. They are references to look at: never pictures for the site and never a source of business facts. Whatever they do not show is "not observed".` : "";
 
   // 2) plan
   step("Planning the pages and the design…");
@@ -106,8 +114,8 @@ Brand colour (use exactly as the accent): ${brief.color}`;
   try {
     const user = `${SECTION_HINT(siteTypeOf(brief.kind))}
 
-REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.facts || "(no design facts could be read; rely on the picture and the name)"}\n${intel.cover ? "The reference's cover picture is attached: look at its style." : ""}\n\nCLIENT BRIEF\n${factText}\n\nPICTURE ASSETS (use only these paths):\n${assetList}\n\nLIBRARIES YOU MAY CHOOSE (each is added to the site as a local file):\n${catalogText()}\n\nReturn the JSON plan now.`;
-    const r = await askRetry({ system: PLAN_FULL, messages: [{ role: "user", content: user, ...(intel.cover ? { images: [intel.cover] } : {}) }], maxTokens: 9000, timeoutMs: 150_000 });
+REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.facts || "(no design facts could be read; rely on the picture and the name)"}\n${picNote}\n\nCLIENT BRIEF\n${factText}\n\nPICTURE ASSETS (use only these paths):\n${assetList}\n\nLIBRARIES YOU MAY CHOOSE (each is added to the site as a local file):\n${catalogText()}\n\nReturn the JSON plan now.`;
+    const r = await ask({ system: PLAN_FULL, messages: [{ role: "user", content: user, ...(shots.length ? { images: shots } : {}) }], maxTokens: 9000, timeoutMs: 150_000, tier: "strong", think: true });
     plan = await jsonOf(r.text);
   } catch (e) { notes.push(`The design plan could not be made by the AI (${(e as Error).message.slice(0, 80)}), so a standard plan was used.`); }
   if (!plan) { plan = fallbackPlan(brief); if (!notes.some((n) => /design plan/.test(n))) notes.push("The AI's plan could not be read, so a standard plan was used."); }
@@ -130,7 +138,7 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
 
   // 3) foundation
   step("Writing the shared design, header, footer and motion…");
-  const found = await askRetry({ system: SYS, messages: [{ role: "user", content: `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nPICTURE ASSETS\n${assetList}\n\n${libText}\n\nPAGE FILES THE MENU LINKS TO: ${pages.map((p) => `${p.file} (${p.name})`).join(", ")}\n\n${FOUNDATION_TASK}` }], maxTokens: 30000, timeoutMs: 240_000 });
+  const found = await ask({ system: SYS, messages: [{ role: "user", content: `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nPICTURE ASSETS\n${assetList}\n\n${libText}\n\nPAGE FILES THE MENU LINKS TO: ${pages.map((p) => `${p.file} (${p.name})`).join(", ")}\n\n${picNote}\n\n${FOUNDATION_TASK}`, ...(shots.length ? { images: shots.slice(0, 4) } : {}) }], maxTokens: 30000, timeoutMs: 240_000, tier: "strong", think: true });
   const base = parseFiles(found.text); const get = (p: string) => base.find((f) => f.path === p)?.content ?? "";
   const css = get("css/style.css"), js = get("js/main.js"), head = get("_head.html"), header = get("_header.html"), footer = get("_footer.html");
   if (css.length < 400 || header.length < 40) throw new Error("The AI did not return a usable design. Try again.");
@@ -142,7 +150,7 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
     const user = `CLIENT BRIEF\n${factText}\n\nPLAN\n${planText}\n\nTHIS PAGE: ${p.file} (${p.name}). Purpose: ${p.purpose}. Sections to write:\n${p.sections.map((s) => `- ${s}`).join("\n") || "- choose 3 to 5 sections that fit this page, from the brief"}\n\nPICTURE ASSETS (use only these)\n${assetList}${p.images?.length ? `\nSuggested for this page: ${p.images.join(", ")}` : ""}\n\nTHE SITE'S css/style.css (use these classes):\n${css.length > 36_000 ? css.slice(0, 36_000) + "\n/* … */" : css}\n\nTHE SITE'S HEADER AND FOOTER (for the class names; do not repeat them):\n${header}\n${footer}\n\n${PAGE_TASK}\n\nName the file ${p.file}.`;
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
-        const r = await askRetry({ system: SYS, messages: [{ role: "user", content: user }], maxTokens: 16000, timeoutMs: 200_000 });
+        const r = await ask({ system: SYS, messages: [{ role: "user", content: user }], maxTokens: 16000, timeoutMs: 200_000 });
         const got = parseFiles(r.text); const page = got.find((f) => f.path === p.file) ?? got.find((f) => /\.html?$/i.test(f.path)); const extra = got.find((f) => /^css\/.+\.css$/i.test(f.path) && f.path !== "css/style.css");
         if (page && page.content.replace(/<[^>]+>/g, "").trim().length > 80) { written.set(p.file, { html: page.content.replace(/<\/?(html|head|body|main)[^>]*>/gi, ""), css: extra?.content ?? "" }); break; }
       } catch (e) { if (attempt >= 3) notes.push(`The page ${p.name} could not be written (${(e as Error).message.slice(0, 60)}). Add it from the Pages tab.`); else await new Promise((r) => setTimeout(r, 15_000 * (attempt + 1))); }   // the AI service is sometimes busy: wait 15, 30, 45 seconds
@@ -169,7 +177,7 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
   // the checks' findings (design, motion, phone, contrast) go back to the AI once or twice; a pass is kept only if the checks improve
   { o.onStep?.("Checking the design and fixing what is off"); const fx = await fixLoop(out, brief, { onStep: o.onStep, system: SYS }); out = fx.files; notes.push(...fx.notes); }
   // an agent with tools looks at the site (files, checks, screenshots, the reference) and fixes what a person would see; kept only if the checks improve
-  if (agentEnabled()) { o.onStep?.("A reviewer is looking at the site and fixing what is off"); const ag = await agentRefine(out, brief, { system: SYS, refName: ref.name, facts: intel.facts, cover: intel.cover, onStep: o.onStep }); out = ag.files; notes.push(...ag.notes); }
+  if (agentEnabled()) { o.onStep?.("A reviewer is looking at the site and fixing what is off"); const ag = await agentRefine(out, brief, { system: SYS, refName: ref.name, facts: intel.facts, cover: intel.cover, screens: screenPics, onStep: o.onStep }); out = ag.files; notes.push(...ag.notes); }
   // the client's colour is the accent, even when the AI chose a different main colour
   if (/^#[0-9a-f]{6}$/i.test(brief.color ?? "")) { const b = enforceBrand(out, brief.color); out = b.files; notes.push(...b.notes); }
   // a picture a page names that is not one of the assets is pointed at an asset that fits, never left broken
@@ -181,9 +189,13 @@ REFERENCE: "${ref.name}"${ref.creator ? ` by ${ref.creator}` : ""}\n${intel.fact
   const missing = pages.filter((p) => !written.has(p.file)).map((p) => p.name); if (missing.length) notes.push(`These pages could not be written: ${missing.join(", ")}.`);
   // last, the facts a model cannot be trusted with: the brand colour, contrast and the client's contact links
   for (const c of probeSite(out, brief)) if (c.status === "fail" || (c.status === "warn" && ["brand", "contrast", "contacts"].includes(c.id))) notes.push(`${c.label}: ${c.detail}`);
+  // the final check before saving: pages, the client's details, links, buttons, forms, and claims nobody made
+  const verdicts = finalVerify(out, brief, { existingText: o.existing });
+  for (const v of verdicts) if (v.status !== "ok") notes.push(`Final check: ${v.label}. ${v.detail}`);
+  if (usage.calls) notes.push(`AI usage for the plan, foundation and pages: ${usage.calls} calls, ${usage.input} input tokens (${usage.cached} read from the provider's cache), ${usage.output} output tokens.${usage.cached === 0 ? " The provider reported no cache reads, so do not count on cheaper repeated calls." : ""}`);
   // a real browser test of the finished site (when this machine has Chrome or Edge); the report says exactly what ran and what did not
   let render: Awaited<ReturnType<typeof renderCheck>> | undefined;
   try { o.onStep?.("Testing the finished site in a browser"); render = await renderCheck(out, { shots: false }); } catch { render = undefined; }
   const tr = contract.technical_requirements;
-  return { files: out, notes, plan: { pages, design: plan.design }, report: deliveryReport(out, brief, notes, pages, { render, backend: { required: tr.backend_required, integrations: tr.integrations_not_configured, outputType: tr.output_type } }), contract };
+  return { files: out, notes, plan: { pages, design: plan.design }, report: deliveryReport(out, brief, notes, pages, { render, verify: verdicts, backend: { required: tr.backend_required, integrations: tr.integrations_not_configured, outputType: tr.output_type } }), contract };
 }

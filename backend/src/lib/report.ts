@@ -6,7 +6,7 @@ import { probeSite } from "./sitecheck";
 
 type Brief = Parameters<typeof probeSite>[1];
 
-export type ReportExtras = { render?: { available: boolean; checks: { status: string; label: string; detail: string }[]; ran?: string[]; notRun?: string[] }; backend?: { required: boolean; integrations: string[]; outputType: string } };
+export type ReportExtras = { verify?: { status: string; label: string; detail: string }[]; render?: { available: boolean; checks: { status: string; label: string; detail: string }[]; ran?: string[]; notRun?: string[] }; backend?: { required: boolean; integrations: string[]; outputType: string } };
 
 export function deliveryReport(files: DraftFile[], brief: Brief, notes: string[], pages: { file: string; name: string }[], x: ReportExtras = {}): string {
   const checks = probeSite(files, brief);
@@ -23,6 +23,8 @@ export function deliveryReport(files: DraftFile[], brief: Brief, notes: string[]
   L.push("", "MISSING INFORMATION FROM THE CLIENT", ...(questions.length ? questions.map((q) => `- ${q}`) : ["- none reported"]));
   L.push("", "PICTURES", `- ${credits ? credits.content.replace(/\r?\n+/g, " ").slice(0, 300) : "no online pictures were used"}`);
   L.push("", "LIBRARIES", `- ${libs.length ? libs.join(", ") + " (local files; licences are MIT-style or similar)" : "none (plain HTML, CSS and JavaScript)"}`);
+  // the final content and function check, before the draft is saved
+  if (x.verify?.length) L.push("", "FINAL CHECK (content and function)", ...x.verify.map((v) => `- [${v.status === "ok" ? "pass" : v.status}] ${v.label}${v.status === "ok" ? "" : `: ${v.detail}`}`));
   // tests: only what really ran is reported as run
   const r = x.render;
   L.push("", "TESTS RUN", "- file, link, picture, phone-rule, motion, content, brand, contact and AI-look checks (from the files)");

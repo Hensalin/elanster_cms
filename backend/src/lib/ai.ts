@@ -8,8 +8,11 @@
 export type AIImage = { type: "image/png" | "image/jpeg" | "image/webp"; b64: string };
 /** `images` (user messages only) lets the model SEE pictures, such as a reference website's cover picture. */
 export type AIMessage = { role: "user" | "assistant"; content: string; images?: AIImage[] };
-export type AIResult = { text: string; truncated: boolean };
-export type AITier = "main" | "small";
+/** `usage` is what the provider reported: input and output tokens, and how many input tokens were read from its prompt cache (0 when it reports none). */
+export type AIUsage = { input: number; output: number; cached: number };
+export type AIResult = { text: string; truncated: boolean; usage?: AIUsage };
+/** "strong" is for the stages that plan and design (set ANTHROPIC_STRONG_MODEL, for example claude-opus-5-5, or GEMINI_STRONG_MODEL); without it the main model is used. */
+export type AITier = "main" | "small" | "strong";
 
 export type Prov = "gemini" | "anthropic" | "compat";
 const has: Record<Prov, () => boolean> = { anthropic: () => !!process.env.ANTHROPIC_API_KEY, gemini: () => !!process.env.GEMINI_API_KEY, compat: () => !!(process.env.OPENAI_COMPAT_API_KEY && process.env.OPENAI_COMPAT_BASE_URL && process.env.OPENAI_COMPAT_MODEL) };
@@ -22,22 +25,28 @@ export const chain = (): Prov[] => {
 };
 export const anthropicModel = (tier: AITier) => tier === "small"
   ? (process.env.ANTHROPIC_SMALL_MODEL || process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5")
+  : tier === "strong" ? (process.env.ANTHROPIC_STRONG_MODEL || process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5")
   : (process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5");
 export const geminiModel = (tier: AITier) => tier === "small"
   ? (process.env.GEMINI_SMALL_MODEL || process.env.GEMINI_MODEL || "gemini-3.5-flash")
+  : tier === "strong" ? (process.env.GEMINI_STRONG_MODEL || process.env.GEMINI_MODEL || "gemini-3.5-flash")
   : (process.env.GEMINI_MODEL || "gemini-3.5-flash");
 
 /** Thrown for a status that usually clears up on its own (free-tier rate limits, momentary overload) — askAI retries
     these a couple of times with a short wait before giving up, so a passing spike of demand doesn't surface as a
     failure to the person waiting on it. */
 class BusyError extends Error {}
+/** The provider cannot be used as configured (bad key, model gone): another provider may work, retrying this one will not. */
+class ProviderError extends Error {}
+/** The request itself is wrong or refused: no other provider will fix it, so it is not passed on. */
+class RequestError extends Error {}
 
 function statusError(status: number, service: string): Error {
-  if (status === 401 || status === 403) return new Error(`The ${service} key is wrong, expired, or not allowed`);
-  if (status === 404) return new Error(`${service}'s model name is not valid any more (check GEMINI_MODEL/ANTHROPIC_MODEL in the backend settings)`);
-  if (status === 429 || status === 503) return new BusyError("The AI service is busy right now. Try again in a minute.");
-  if (status === 400) return new Error("The AI service rejected the request (check the model name in the backend settings)");
-  return new Error(`The AI service answered ${status}`);
+  if (status === 401 || status === 403) return new ProviderError(`The ${service} key is wrong, expired, or not allowed`);
+  if (status === 404) return new ProviderError(`${service}'s model name is not valid any more (check GEMINI_MODEL/ANTHROPIC_MODEL in the backend settings)`);
+  if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504 || status === 529) return new BusyError("The AI service is busy right now. Try again in a minute.");
+  if (status === 400) return new RequestError("The AI service rejected the request (check the model name in the backend settings)");
+  return new RequestError(`The AI service answered ${status}`);
 }
 
 async function askGemini(system: string, messages: AIMessage[], maxTokens: number, timeoutMs: number, key: string, modelName?: string): Promise<AIResult> {
@@ -51,48 +60,48 @@ async function askGemini(system: string, messages: AIMessage[], maxTokens: numbe
     res = await fetch(url, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
       headers: { "x-goog-api-key": key, "content-type": "application/json" },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: maxTokens, temperature: 1 } }) });
-  } catch { throw new Error("Could not reach the AI service (or it took too long). Try again."); }
+  } catch { throw new BusyError("Could not reach the AI service (or it took too long). Try again."); }
   if (!res.ok) {
     // A used-up quota is not "busy" for long, but the other provider (when configured) can take over now.
     if (res.status === 429) { const body = await res.text().catch(() => ""); if (/quota|exceeded your current/i.test(body)) throw new BusyError("The Gemini free quota is used up for now (it resets daily). Wait, or put a paid GEMINI_API_KEY or an ANTHROPIC_API_KEY in the backend settings."); }
     throw statusError(res.status, "Gemini");
   }
-  const j = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]; promptFeedback?: { blockReason?: string } };
-  if (j.promptFeedback?.blockReason) throw new Error("Gemini declined to answer this request. Try rephrasing it.");
+  const j = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]; promptFeedback?: { blockReason?: string }; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number } };
+  if (j.promptFeedback?.blockReason) throw new RequestError("Gemini declined to answer this request. Try rephrasing it.");
   const c = j.candidates?.[0];
   const text = (c?.content?.parts ?? []).map((p) => p.text ?? "").join("");
-  return { text, truncated: c?.finishReason === "MAX_TOKENS" };
+  return { text, truncated: c?.finishReason === "MAX_TOKENS", usage: { input: j.usageMetadata?.promptTokenCount ?? 0, output: j.usageMetadata?.candidatesTokenCount ?? 0, cached: j.usageMetadata?.cachedContentTokenCount ?? 0 } };
 }
 
-async function askAnthropic(system: string, messages: AIMessage[], maxTokens: number, timeoutMs: number, key: string, modelName?: string): Promise<AIResult> {
+async function askAnthropic(system: string, messages: AIMessage[], maxTokens: number, timeoutMs: number, key: string, modelName?: string, think = false): Promise<AIResult> {
   let res: Response;
   try {
     res = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       // The system prompt is the same on every request (skills.ts), so it is cached: later requests read it at a fraction of the price.
-      body: JSON.stringify({ model: modelName || process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5", max_tokens: maxTokens, system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages: messages.map((m) => (m.images?.length ? { role: m.role, content: [...m.images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.type, data: i.b64 } })), { type: "text", text: m.content }] } : { role: m.role, content: m.content })) }) });
-  } catch { throw new Error("Could not reach the AI service (or it took too long). Try again."); }
+      body: JSON.stringify({ model: modelName || process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5", max_tokens: think ? maxTokens + 8000 : maxTokens, ...(think ? { thinking: { type: "adaptive" } } : {}), system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages: messages.map((m) => (m.images?.length ? { role: m.role, content: [...m.images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.type, data: i.b64 } })), { type: "text", text: m.content }] } : { role: m.role, content: m.content })) }) });
+  } catch { throw new BusyError("Could not reach the AI service (or it took too long). Try again."); }
   if (!res.ok) throw statusError(res.status, "Anthropic");
-  const j = (await res.json()) as { content?: { type: string; text?: string }[]; stop_reason?: string };
+  const j = (await res.json()) as { content?: { type: string; text?: string }[]; stop_reason?: string; usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number } };
   const text = (j.content ?? []).filter((c) => c.type === "text").map((c) => c.text).join("");
-  return { text, truncated: j.stop_reason === "max_tokens" };
+  return { text, truncated: j.stop_reason === "max_tokens", usage: { input: (j.usage?.input_tokens ?? 0) + (j.usage?.cache_read_input_tokens ?? 0), output: j.usage?.output_tokens ?? 0, cached: j.usage?.cache_read_input_tokens ?? 0 } };
 }
 
 /** Any OpenAI-style chat endpoint: OpenRouter, Groq, Cerebras, Mistral, GitHub Models... (OPENAI_COMPAT_BASE_URL e.g. https://openrouter.ai/api/v1). Pictures are sent only when the model takes them. */
 async function askCompat(system: string, messages: AIMessage[], maxTokens: number, timeoutMs: number, tier: AITier): Promise<AIResult> {
   const base = process.env.OPENAI_COMPAT_BASE_URL!.replace(/\/+$/, "");
-  const model = tier === "small" ? (process.env.OPENAI_COMPAT_SMALL_MODEL || process.env.OPENAI_COMPAT_MODEL!) : process.env.OPENAI_COMPAT_MODEL!;
+  const model = tier === "small" ? (process.env.OPENAI_COMPAT_SMALL_MODEL || process.env.OPENAI_COMPAT_MODEL!) : tier === "strong" ? (process.env.OPENAI_COMPAT_STRONG_MODEL || process.env.OPENAI_COMPAT_MODEL!) : process.env.OPENAI_COMPAT_MODEL!;
   const msgs = [{ role: "system", content: system }, ...messages.map((m) => (m.images?.length ? { role: m.role, content: [...m.images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.type};base64,${i.b64}` } })), { type: "text", text: m.content }] } : { role: m.role, content: m.content }))];
   let res: Response;
   try {
     res = await fetch(`${base}/chat/completions`, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
       headers: { authorization: `Bearer ${process.env.OPENAI_COMPAT_API_KEY}`, "content-type": "application/json" },
       body: JSON.stringify({ model, max_tokens: maxTokens, messages: msgs }) });
-  } catch { throw new Error("Could not reach the AI service (or it took too long). Try again."); }
+  } catch { throw new BusyError("Could not reach the AI service (or it took too long). Try again."); }
   if (!res.ok) throw statusError(res.status, "The free AI provider");
-  const j = (await res.json()) as { choices?: { message?: { content?: string }; finish_reason?: string }[] };
+  const j = (await res.json()) as { choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } };
   const c = j.choices?.[0];
-  return { text: c?.message?.content ?? "", truncated: c?.finish_reason === "length" };
+  return { text: c?.message?.content ?? "", truncated: c?.finish_reason === "length", usage: { input: j.usage?.prompt_tokens ?? 0, output: j.usage?.completion_tokens ?? 0, cached: j.usage?.prompt_tokens_details?.cached_tokens ?? 0 } };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -103,7 +112,8 @@ const BACKOFF_MS = [4000, 10000]; // two retries: wait 4s, then 10s, before givi
     A "busy" response (free-tier rate limit, momentary overload — the dominant failure mode on Gemini's free tier
     in practice) is retried a couple of times with a short wait, so a passing spike of demand doesn't surface as a
     failure to whoever is waiting on it. */
-export async function askAI(opts: { system: string; messages: AIMessage[]; maxTokens: number; timeoutMs?: number; tier?: AITier }): Promise<AIResult> {
+/** `think` asks the model to reason before it answers (Claude adaptive thinking). Use it for the stages that plan and design; it is off for small jobs, and AI_THINKING=0 turns it off everywhere. Gemini models reason on their own. */
+export async function askAI(opts: { system: string; messages: AIMessage[]; maxTokens: number; timeoutMs?: number; tier?: AITier; think?: boolean }): Promise<AIResult> {
   const order = chain();
   const timeoutMs = opts.timeoutMs ?? 120_000;
   const tier: AITier = opts.tier ?? "main";
@@ -111,18 +121,25 @@ export async function askAI(opts: { system: string; messages: AIMessage[]; maxTo
   const call = (which: Prov) => which === "gemini"
     ? askGemini(opts.system, opts.messages, opts.maxTokens, timeoutMs, process.env.GEMINI_API_KEY!, geminiModel(tier))
     : which === "compat" ? askCompat(opts.system, opts.messages, opts.maxTokens, timeoutMs, tier)
-    : askAnthropic(opts.system, opts.messages, opts.maxTokens, timeoutMs, process.env.ANTHROPIC_API_KEY!, anthropicModel(tier));
+    : askAnthropic(opts.system, opts.messages, opts.maxTokens, timeoutMs, process.env.ANTHROPIC_API_KEY!, anthropicModel(tier), !!opts.think && process.env.AI_THINKING !== "0");
+  // A reply must hold text before it goes to the next stage; an empty one is treated like a temporary failure.
+  const valid = async (p: Prov): Promise<AIResult> => { const r = await call(p); if (!r.text.trim()) throw new BusyError("The AI service returned an empty answer. Try again."); return r; };
   let first: unknown;
   for (let attempt = 0; ; attempt++) {
-    try { return await call(order[0]); }
+    try { return await valid(order[0]); }
     catch (e) {
       first = e;
-      if (!(e instanceof BusyError) || attempt >= BACKOFF_MS.length) break;
-      await sleep(BACKOFF_MS[attempt]);
+      if (e instanceof BusyError && attempt < BACKOFF_MS.length) { await sleep(BACKOFF_MS[attempt]); continue; }
+      break;
     }
   }
-  // The first provider is busy or out of quota: the next ones with a key take over, so a quota or an outage does not stop the job.
-  for (const p of order.slice(1)) { try { return await call(p); } catch { /* the first error is the one to report */ } }
+  // A wrong or refused request fails the same way everywhere, so no other provider is tried for it.
+  if (first instanceof RequestError) throw first;
+  // Busy, out of quota, unreachable or unusable as configured: the next providers with a key take over, so one outage does not stop the job.
+  for (const p of order.slice(1)) {
+    try { const r = await valid(p); console.warn(`[ai] ${order[0]} failed (${(first as Error).message}); ${p} answered instead`); return r; }
+    catch (e) { if (e instanceof RequestError) throw e; }
+  }
   if (first instanceof BusyError && order[0] === "gemini") {
     try { return await askGemini(opts.system, opts.messages, opts.maxTokens, timeoutMs, process.env.GEMINI_API_KEY!, process.env.GEMINI_FALLBACK_MODEL || "gemini-3.8-flash"); } catch { /* the first error is the one to report */ }
   }

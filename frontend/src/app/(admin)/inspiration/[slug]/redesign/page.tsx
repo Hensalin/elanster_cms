@@ -88,7 +88,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
   const { slug } = use(params); const router = useRouter(); const { toast, el } = useToast();
   const [ref, setRef] = useState<Ref | null>(null);
   const [f, setF] = useState(DEFAULT_F);
-  const [logo, setLogo] = useState<Asset | null>(null); const [imgs, setImgs] = useState<Asset[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  const [logo, setLogo] = useState<Asset | null>(null); const [imgs, setImgs] = useState<Asset[]>([]); const [screens, setScreens] = useState<Asset[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({}); const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }));
   const [qs, setQs] = useState<Question[] | null>(null); const [qa, setQa] = useState<Record<string, string>>({}); const [qBusy, setQBusy] = useState(false); const [qErr, setQErr] = useState("");
   const [step, setStep] = useState(0); const [furthest, setFurthest] = useState(0); const [how, setHow] = useState<"fresh" | "clone">("fresh"); const [demoUrl, setDemoUrl] = useState(""); const [stepText, setStepText] = useState(""); const [oldSite, setOldSite] = useState(""); const [reading, setReading] = useState(false); const [readSummary, setReadSummary] = useState("");
@@ -133,7 +133,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
         brief: { name: f.name, kind: f.purpose, about: f.about, audience: f.audience, services: f.services, tone: f.tone, mode: f.mode, goals: f.goals,
           color: f.color, pages: f.pages, features: f.features, notes: [qaNotes, f.extra].filter(Boolean).join("\n").slice(0, 1200), pains: (f.pains ?? "").slice(0, 1200), different: (f.different ?? "").slice(0, 600), limits: (f.limits ?? "").slice(0, 400), phone: f.phone, email: f.email, whatsapp: f.whatsapp, address: f.address,
           social: f.social, language: f.language, inspiration: `Reference: ${ref?.name}`, fidelity: f.fidelity || "close", imageStyle: f.imageStyle || "reference" },
-        existing: f.existing, colors: f.color2 ? [f.color2] : [], logo: logo ?? undefined, images: imgs } });
+        existing: f.existing, colors: f.color2 ? [f.color2] : [], logo: logo ?? undefined, images: imgs, ...(how === "fresh" ? { screens } : {}) } });
       let id: string = d.id;
       if (d.job) {   // the copy runs in the background; ask how it is going until it is done
         for (let waited = 0; ; waited += 3) {
@@ -149,7 +149,8 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
     } catch (x) { setErr((x as Error).message); setBusy(false); } };
   const go = (e: React.FormEvent) => { e.preventDefault(); if (step < STEPS.length - 1) next(); };
   const pick = async (files: FileList | null, one: boolean) => { try { const a = await Promise.all(Array.from(files ?? []).slice(0, one ? 1 : 6).map(readFile)); if (one) setLogo(a[0] ?? null); else setImgs((p) => [...p, ...a].slice(0, 6)); } catch (x) { toast((x as Error).message, true); } };
-  const startOver = () => { clearSaved(slug); setF(DEFAULT_F); setQs(null); setQa({}); setStep(0); setFurthest(0); setTouched({}); setLogo(null); setImgs([]); setRestored(false); };
+  const pickScreens = async (files: FileList | null) => { try { const a = await Promise.all(Array.from(files ?? []).slice(0, 5).map(readFile)); setScreens((p) => [...p, ...a].slice(0, 5)); } catch (x) { toast((x as Error).message, true); } };
+  const startOver = () => { clearSaved(slug); setF(DEFAULT_F); setQs(null); setQa({}); setStep(0); setFurthest(0); setTouched({}); setLogo(null); setImgs([]); setScreens([]); setRestored(false); };
   const last = step === STEPS.length - 1;
 
   return (<div className="mk"><Link className="mk-link" href={`/inspiration/${slug}`} style={{ display: "inline-block", margin: "6px 0 18px" }}><ArrowLeft size={14} style={{ verticalAlign: -2 }} /> Back to reference</Link>
@@ -232,6 +233,8 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
           <div className="field"><label htmlFor="r-l">Logo <span className="mut">(PNG, JPG or WebP, up to 2.4 MB)</span></label><input id="r-l" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => pick(e.target.files, true)} />{logo && <small>Selected: {logo.name}</small>}</div>
           <div className="field"><label htmlFor="r-i">Your own images <span className="mut">(up to 6)</span></label><input id="r-i" type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => pick(e.target.files, false)} />{imgs.length > 0 && <small>{imgs.length} selected: {imgs.map((i) => i.name).join(", ")}</small>}
             <small>Only use pictures you own or have the right to use.</small></div>
+          <div className="field"><label htmlFor="r-s">Screenshots to look at <span className="mut">(up to 5, optional)</span></label><input id="r-s" type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => pickScreens(e.target.files)} />{screens.length > 0 && <small>{screens.length} selected: {screens.map((i) => i.name).join(", ")} <button type="button" className="btn sm" onClick={() => setScreens([])}>Clear</button></small>}
+            <small>Pages of the reference, or screens of your own product such as a dashboard. The AI looks at them to understand the layout. They are never put on the website and never used as facts about your business.</small></div>
           <div className="field"><label htmlFor="r-lang">Language</label><input id="r-lang" value={f.language} onChange={(e) => set("language", e.target.value)} /></div>
         </>}
 

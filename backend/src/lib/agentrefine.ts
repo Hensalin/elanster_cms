@@ -7,6 +7,7 @@ import { checkFiles } from "./aisite";
 import { MASTER_SYSTEM } from "./masterprompt";
 import { ANTI_SLOP, FUNCTIONAL, TESTING } from "./prompts";
 import { probeSite, type Check } from "./sitecheck";
+import { preserved } from "./finalverify";
 import { renderCheck } from "./rendercheck";
 import { enforceBrand } from "./brand";
 import { bindContacts } from "./contactbind";
@@ -29,7 +30,7 @@ Rules: change only what a problem or a visible difference requires. Never change
 
 export type AgentRefineResult = { files: DraftFile[]; notes: string[] };
 
-export async function agentRefine(files: DraftFile[], brief: Brief, o: { system?: string; refName: string; facts?: string; cover?: AIImage; render?: boolean; maxSteps?: number; onStep?: (s: string) => void }): Promise<AgentRefineResult> {
+export async function agentRefine(files: DraftFile[], brief: Brief, o: { system?: string; refName: string; facts?: string; cover?: AIImage; screens?: AIImage[]; render?: boolean; maxSteps?: number; onStep?: (s: string) => void }): Promise<AgentRefineResult> {
   const notes: string[] = []; const state = { files }; const doRender = o.render !== false;
   const text = () => state.files.filter((f) => !f.b64);
   const tools: Tool[] = [
@@ -60,7 +61,7 @@ export async function agentRefine(files: DraftFile[], brief: Brief, o: { system?
         return { text: `Screenshot of the home page at ${shot?.width ?? want}px (first screen).\n${issues || "No rendering problems measured."}`, images: shot?.dataUrl ? [{ type: "image/png", b64: shot.dataUrl.split(",")[1] }] : [] };
       } },
     { name: "show_reference", description: "Show the reference website's cover picture and the design facts read from it, to compare against.", parameters: { type: "object", properties: {} },
-      run: async () => ({ text: `Reference: ${o.refName}\n${o.facts || "(no design facts could be read)"}`, images: o.cover ? [o.cover] : [] }) },
+      run: async () => ({ text: `Reference: ${o.refName}\n${o.facts || "(no design facts could be read)"}`, images: [...(o.cover ? [o.cover] : []), ...(o.screens ?? [])].slice(0, 5) }) },
   ];
 
   const task = `Refine the website for the client "${brief.name}". Reference to compare with: ${o.refName}. Steps allowed: ${o.maxSteps ?? 14}.\nThe client's brand colour is ${brief.color}.`;
@@ -75,6 +76,9 @@ export async function agentRefine(files: DraftFile[], brief: Brief, o: { system?
   const base = score(probeSite(repair(files), brief4(brief)));   // the same repairs on the untouched site, so only the agent's own work is judged
   const after = score(probeSite(out, brief4(brief)));
   if (after > base) { notes.push(`The refinement agent's changes made the checks worse (${base} to ${after}), so they were not used.`); return { files, notes }; }
+  // a better score is not enough: the pass must also keep the pages, forms, links, the client's facts, the brand colour and the text
+  const lost = preserved(files, out, brief);
+  if (lost.length) { notes.push(`The refinement agent's changes were not used because they ${lost.join(", ")}.`); return { files, notes }; }
   notes.push(`Refinement agent: ${wrote} file write(s) over ${res.steps} step(s); problem points ${base} to ${after}.${res.text ? ` ${res.text.slice(0, 400)}` : ""}`);
   return { files: out, notes };
 }

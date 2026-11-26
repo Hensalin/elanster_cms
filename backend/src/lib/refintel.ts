@@ -10,7 +10,9 @@ import { detectReferenceDesign } from "./refdesign";
 export type RefIntel = { facts: string; cover?: AIImage };
 
 export async function refIntel(ref: Ref): Promise<RefIntel> {
-  const facts = await detectReferenceDesign(ref).catch(() => "");
+  const measured = await detectReferenceDesign(ref).catch(() => "");
+  // Label what this is: values measured from the live page. Anything not listed was NOT observed and must not be guessed into a fact; none of it is information about the client.
+  const facts = measured.trim() ? `OBSERVED on the reference's live page (measured, not guessed; anything not listed here was not observed). This describes the reference's design only, never the client:\n${measured.trim()}` : "";
   let cover: AIImage | undefined;
   for (const url of [ref.thumb, ref.image].filter((u): u is string => !!u && /^https:\/\//i.test(u)).slice(0, 2)) {
     try {

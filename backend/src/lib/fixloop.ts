@@ -8,7 +8,9 @@ import { ANTI_SLOP, TESTING } from "./prompts";
 /* The fix loop: the checks (sitecheck + designcheck) say what is wrong; this sends only those findings and the files they concern back to the AI, takes the
    corrected files, and keeps them only when the check really got better. At most two rounds, so it never runs away and never makes a site worse. */
 
-type Brief = Parameters<typeof probeSite>[1];
+import { preserved } from "./finalverify";
+
+type Brief = NonNullable<Parameters<typeof probeSite>[1]> & { name?: string };
 const FIXABLE = /^(slop-.+|alive|reveal|parallax|hover|reduced|mq|fixed|alt|h1|desc|slop|contrast|brand|brackets)$/;
 const MAX_CHARS = 140_000;
 const score = (cs: Check[]) => cs.reduce((n, c) => n + (c.status === "fail" ? 3 : c.status === "warn" ? 1 : 0), 0);
@@ -34,6 +36,8 @@ export async function fixLoop(files: DraftFile[], brief: Brief, o: { rounds?: nu
     const ok = checkFiles(next.filter((f) => !f.b64 && !isVendor(f.path)).map((f) => ({ path: f.path, content: f.content })));
     const nextChecks = ok.ok ? probeSite(next, brief) : null;
     if (!nextChecks || score(nextChecks) >= score(checks)) { notes.push(`Fix pass ${round} did not improve the checks, so it was not used.`); break; }
+    const lost = preserved(cur, next, brief);
+    if (lost.length) { notes.push(`Fix pass ${round} was not used because it ${lost.join(", ")}.`); break; }
     notes.push(`Fix pass ${round}: checks went from ${score(checks)} to ${score(nextChecks)} problem points (${changed.map((c) => c.path).join(", ")}).`);
     cur = next; checks = nextChecks;
   }
