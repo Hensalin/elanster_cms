@@ -9,6 +9,8 @@ import { htmlPages } from "./pagemanager";
    of these will show a warning too: it is a prompt to look, not a ban. */
 
 type Result = { id: string; group: "Design"; status: "ok" | "warn"; label: string; detail: string };
+/** Real emoji only: characters drawn as emoji by default, or text symbols forced into emoji by U+FE0F. ©, ®, ™ and arrows are text and are not counted. */
+const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}️/gu;
 const isEl = (n: AnyNode): n is Element => n.type === "tag";
 const kids = (e: Element) => e.children.filter(isEl);
 const walk = (ns: AnyNode[], f: (e: Element) => void) => { for (const n of ns) { if (!isEl(n)) continue; f(n); walk(n.children, f); } };
@@ -47,7 +49,7 @@ export function designChecks(files: DraftFile[]): Result[] {
       if (/^h[1-3]$/.test(e.name)) { const prev = e.prev && isEl(e.prev as AnyNode) ? (e.prev as Element) : null; if (prev && /(badge|pill|eyebrow|kicker|tag|chip|overline)/i.test(prev.attribs.class ?? "")) pills++; }
       if (/(icon-circle|icon-wrap|icon-box|icon-badge)/i.test(e.attribs.class ?? "")) iconCircles++;
     });
-    emoji += (f.content.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, "").match(/\p{Extended_Pictographic}/gu) ?? []).length;
+    emoji += (f.content.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, "").match(EMOJI) ?? []).length;
   }
   const repeated = [...sig].filter(([, n]) => n >= 3);
   add("same-grid", "Sections do not repeat one card grid", repeated.length > 0, `The same grid of identical blocks appears in ${repeated[0]?.[1]} sections. Give each section its own composition (a list, a split, a wide picture, a timeline).`, "Sections vary in composition.");

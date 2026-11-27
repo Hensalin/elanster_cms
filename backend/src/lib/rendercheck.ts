@@ -123,6 +123,7 @@ export class Cdp {
   static async open(url: string): Promise<Cdp> {
     const ws = new WebSocket(url); const c = new Cdp(ws);
     await new Promise<void>((res, rej) => { ws.onopen = () => res(); ws.onerror = () => rej(new Error("The browser's DevTools connection failed.")); });
+    ws.onclose = () => { for (const [, p] of c.pending) p.reject(new Error("The browser closed.")); c.pending.clear(); };
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(String(ev.data)) as { id?: number; result?: unknown; error?: { message?: string }; method?: string; params?: unknown; sessionId?: string };
@@ -132,9 +133,16 @@ export class Cdp {
     };
     return c;
   }
-  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<unknown> {
+  /** Every command has a time limit, and a closed connection fails what is still waiting: a browser that stopped answering must not freeze the caller forever
+      (seen in a long agent run: one look at the site waited more than 10 minutes). */
+  send(method: string, params: Record<string, unknown> = {}, sessionId?: string, timeoutMs = 60_000): Promise<unknown> {
     const id = ++this.id;
-    return new Promise((resolve, reject) => { this.pending.set(id, { resolve, reject }); this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })); });
+    return new Promise((resolve, reject) => {
+      if (this.ws.readyState !== WebSocket.OPEN) { reject(new Error("The browser connection is closed.")); return; }
+      const t = setTimeout(() => { if (this.pending.delete(id)) reject(new Error(`The browser did not answer ${method} in time.`)); }, timeoutMs);
+      this.pending.set(id, { resolve: (v) => { clearTimeout(t); resolve(v); }, reject: (e) => { clearTimeout(t); reject(e); } });
+      try { this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })); } catch (e) { this.pending.delete(id); clearTimeout(t); reject(e as Error); }
+    });
   }
   on(method: string, fn: (p: unknown, sessionId?: string) => void): () => void {
     const set = this.listeners.get(method) ?? new Set(); set.add(fn); this.listeners.set(method, set);
@@ -310,7 +318,7 @@ export async function renderCheck(files: DraftFile[], o: { id?: string; deep?: b
   } finally {
     cdp?.close();
     if (browser) { try { browser.kill(); } catch { /* already gone */ } }
-    if (server) await new Promise<void>((r) => server!.close(() => r()));
+    if (server) { const sv = server; await new Promise<void>((r) => { sv.close(() => r()); sv.closeAllConnections?.(); }); }
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -346,7 +354,7 @@ export async function evalInSite(files: DraftFile[], expression: string, o: { wi
   } catch (e) { return { available: true, error: (e as Error).message }; }
   finally {
     cdp?.close(); if (browser) { try { browser.kill(); } catch { /* already gone */ } }
-    if (server) await new Promise<void>((r) => server!.close(() => r()));
+    if (server) { const sv = server; await new Promise<void>((r) => { sv.close(() => r()); sv.closeAllConnections?.(); }); }
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -418,5 +426,7 @@ export async function withServedSite<T>(files: DraftFile[], fn: (base: string, h
     }
     const s = await serve(dir); server = s.server;
     return await fn(`http://127.0.0.1:${s.port}`, homePath(files) || htmlPages(files)[0]?.path || "index.html");
-  } finally { if (server) await new Promise<void>((r) => server!.close(() => r())); await rm(dir, { recursive: true, force: true }).catch(() => {}); }
+  // the browser keeps its connections open (keep-alive), and close() waits for them: 35 to 65 s per call, which froze look_at_site past its time limit.
+  // Every open connection is ended first, so the site is gone at once.
+  } finally { if (server) { const sv = server; await new Promise<void>((r) => { sv.close(() => r()); sv.closeAllConnections?.(); }); } await rm(dir, { recursive: true, force: true }).catch(() => {}); }
 }

@@ -1,6 +1,7 @@
 import { parseDocument } from "htmlparser2";
 import type { AnyNode, Element } from "domhandler";
 import { safeFetch, sniffImage } from "./netguard";
+import { readLive } from "./liveread";
 
 /* Reads a client's CURRENT live website so its content can be put into the new design: the words of its pages, its contact details, its logo, its main colour and its
    photographs. Only public pages of the address the client typed are read (through the SSRF-safe fetch: private and local addresses are refused), at most 8 pages, and
@@ -58,7 +59,12 @@ export async function importSite(raw: string): Promise<ImportedSite> {
     }
     const block = `# ${p.title}\n${lines.join("\n")}\n`; if (budget <= 0) break; parts.push(block.slice(0, budget)); budget -= block.length;
   }
-  const existing = parts.join("\n").slice(0, 7800);
+  let existing = parts.join("\n").slice(0, 7800);
+  // a site that builds its words with scripts sends an almost empty page: read it again in a real browser, the way a visitor sees it
+  if (existing.length < 200) {
+    const live = await readLive(base.toString()).catch(() => null);
+    if (live && live.text.length > existing.length + 100) { existing = `# ${live.title || "Home"}\n${live.text}`.slice(0, 7800); notes.push("This site builds its pages with scripts, so it was read in a real browser (the home page, with its closed answers opened)."); }
+  }
   if (existing.length < 80) notes.push("Very little text could be read from this site. It may build its pages with scripts. Paste the text you want into the box instead.");
 
   // contact details

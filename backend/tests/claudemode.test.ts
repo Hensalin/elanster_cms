@@ -29,6 +29,18 @@ test("the big prompt is made from the form: the client's theme, pages, product s
   assert.doesNotMatch(p, /church|pastor|sermon|congregation/i);
 });
 
+test("a reference section without matching client content keeps its design and gets other real content, not deleted", () => {
+  const p = buildClaudePrompt({ ref, brief, hasLogo: false, ownImages: [] });
+  assert.match(p, /KEEP EVERY REFERENCE SECTION AND ITS DESIGN/);
+  assert.match(p, /SWAP THE CONTENT, NOT THE DESIGN/);
+  assert.match(p, /testimonial cards -> the client's features/);
+  assert.match(p, /never "What our customers say" over features/, "the new heading must say what the section really holds");
+  assert.match(p, /not filled with invented quotes, logos or numbers/, "swapping never means inventing");
+  assert.doesNotMatch(p, /A section with no real content is left out/);
+  assert.doesNotMatch(p, /Leave out a reference section the client has no content for/);
+  assert.match(p, /each section whose content was swapped/, "the report lists every swap");
+});
+
 test("a queue answer can call tools in a JSON line and write whole files as blocks", () => {
   const order = parseQueueAnswer(`{"calls":[{"name":"look_at_reference","args":{"width":1440}},{"name":"look_at_reference","args":{"width":390}}]}`);
   assert.deepEqual(order.calls.map((c) => c.args.width), [1440, 390], "calls run in the order they were asked");

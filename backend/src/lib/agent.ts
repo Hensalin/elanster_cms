@@ -117,7 +117,11 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
   const run = async (name: string, args: Record<string, unknown>): Promise<ToolResult> => {
     calls.push({ name, args }); const t = byName.get(name);
     if (!t) return { text: `There is no tool called ${name}. Tools: ${[...byName.keys()].join(", ")}.` };
-    try { return await t.run(args ?? {}); } catch (e) { return { text: `The tool failed: ${e instanceof Error ? e.message : "error"}` }; }
+    // one tool may not freeze the whole build: after its time limit the agent is told, and works on
+    const limit = Number(process.env.AGENT_TOOL_TIMEOUT_SEC) || 240; let timer: ReturnType<typeof setTimeout> | undefined;
+    try { return await Promise.race([t.run(args ?? {}), new Promise<ToolResult>((r) => { timer = setTimeout(() => r({ text: `The tool ${name} took longer than ${limit} seconds and was stopped. Try it again once; if it fails again, work without it.` }), limit * 1000); })]); }
+    catch (e) { return { text: `The tool failed: ${e instanceof Error ? e.message : "error"}` }; }
+    finally { if (timer) clearTimeout(timer); }
   };
   const stop = (stopped: AgentResult["stopped"], text: string, steps: number, error?: string): AgentResult => ({ text, steps, calls, stopped, error });
 

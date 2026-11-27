@@ -116,9 +116,11 @@ export function mainAccent(files: DraftFile[]): string | null {
   const norm = (c: string) => { const m = c.toLowerCase().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/); if (!m) return null; const h = m[1]; return "#" + (h.length === 3 ? h.split("").map((x) => x + x).join("") : h); };
   const sat = (h: string) => { const r = parseInt(h.slice(1, 3), 16) / 255, g = parseInt(h.slice(3, 5), 16) / 255, b = parseInt(h.slice(5, 7), 16) / 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; return mx === mn ? 0 : (mx - mn) / (1 - Math.abs(2 * l - 1)); };
   const lum = (h: string) => (parseInt(h.slice(1, 3), 16) * 0.3 + parseInt(h.slice(3, 5), 16) * 0.59 + parseInt(h.slice(5, 7), 16) * 0.11) / 255;
-  const text = files.filter((f) => !f.b64 && /\.(css|html?)$/i.test(f.path));
+  // the motion kit and vendor styles are not the site's design, and a var(--accent,#2563eb) fallback is never shown when the variable is set:
+  // counting them named the kit's default blue as the main accent of a brown site
+  const text = files.filter((f) => !f.b64 && /\.(css|html?)$/i.test(f.path) && !/^css\/kit\.css$|(^|\/)vendor\//i.test(f.path));
   const count = new Map<string, number>();
-  for (const f of text) for (const m of f.content.matchAll(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/g)) { const c = norm(m[0]); if (c) count.set(c, (count.get(c) ?? 0) + 1); }
+  for (const f of text) for (const m of f.content.replace(/var\(\s*--[\w-]+\s*,\s*#[0-9a-fA-F]{3,6}\s*\)/g, "var()").matchAll(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/g)) { const c = norm(m[0]); if (c) count.set(c, (count.get(c) ?? 0) + 1); }
   return [...count].sort((a, b) => b[1] - a[1]).map(([c]) => c).find((c) => sat(c) > 0.4 && lum(c) > 0.12 && lum(c) < 0.9) ?? null;
 }
 

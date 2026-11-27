@@ -7,12 +7,12 @@ for (const line of (() => { try { return readFileSync(".env.local", "utf8").spli
 
 (async () => {
   const { briefSchema } = await import("../src/lib/aibrief"); const { claudeBuild } = await import("../src/lib/claudebuild");
-  const c = JSON.parse(readFileSync("bench/cases/accrue-flowdesk.json", "utf8"));
+  const casePath = process.env.CASE || "bench/cases/accrue-flowdesk.json"; const c = JSON.parse(readFileSync(casePath, "utf8"));
   const brief = briefSchema.parse(c.brief);
-  const ref = { source: "framer", slug: "accrue", name: "Accrue", creator: null, categories: [], categoryLabels: [], url: String(c.reference), preview: String(c.reference), description: "", tags: [], status: "", image: null };
+  const refName = String(c.refName || new URL(String(c.reference)).hostname.split(".")[0].replace(/^./, (x: string) => x.toUpperCase())); const ref = { source: "framer", slug: refName.toLowerCase(), name: refName, creator: null, categories: [], categoryLabels: [], url: String(c.reference), preview: String(c.reference), description: "", tags: [], status: "", image: null };
   const t0 = Date.now();
-  const r = await claudeBuild(ref as never, brief, { onStep: (s) => console.log(`[${Math.round((Date.now() - t0) / 1000)} s] ${s}`) });
-  const out = join("bench", "out", "claude-smoke");
+  const r = await claudeBuild(ref as never, brief, { existing: c.existing ? String(c.existing) : undefined, onStep: (s) => console.log(`[${Math.round((Date.now() - t0) / 1000)} s] ${s}`) });
+  const out = join("bench", "out", String(c.id || "claude-smoke"));
   for (const f of r.files) { const p = join(out, f.path); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, f.b64 ? Buffer.from(f.content, "base64") : f.content); }
   console.log(`DONE ${r.steps} steps, ${r.stopped}\n${r.notes.join("\n")}\nSUMMARY: ${r.summary}`);
 })().catch((e) => { console.error("FAILED", e); process.exit(1); });

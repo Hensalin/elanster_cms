@@ -11,6 +11,8 @@ import { runAgent, type Tool, type ToolResult } from "./agent";
 import { buildClaudePrompt } from "./claudeprompt";
 import { refIntel } from "./refintel";
 import { pickReferenceShots } from "./refscan";
+import { readLive } from "./liveread";
+import { blueprintText, readBlueprint, type Blueprint, type BpSection } from "./refblueprint";
 import { openBrowser, withServedSite, type OpenBrowser } from "./rendercheck";
 import { assertPublicUrl, safeFetch } from "./netguard";
 import { checkFiles } from "./aisite";
@@ -42,28 +44,75 @@ const ext = (t: string) => (t === "image/png" ? "png" : t === "image/webp" ? "we
 const WRITABLE = /^([a-z0-9][a-z0-9-]*\.html|css\/[a-z0-9][a-z0-9._-]*\.css|js\/[a-z0-9][a-z0-9._-]*\.js|images\/[a-z0-9][a-z0-9._-]*\.svg)$/i;
 const PROTECTED = /^(css\/kit\.css|js\/kit\.js|js\/vendor\/|css\/vendor\/)/i;
 
-/** A real browser the agent looks through: one page, kept open between looks, so moving between scroll positions is quick. */
-class PageCam {
+/** (exported for the bench check of anchored looks) A real browser the agent looks through: one page, kept open between looks, so moving between scroll positions is quick. */
+export class PageCam {
   private b: OpenBrowser | null = null; private dir = ""; private at = { url: "", width: 0 }; private failed = false;
   private async open(): Promise<OpenBrowser | null> {
     if (this.b || this.failed) return this.b;
     this.dir = await mkdtemp(join(tmpdir(), "elanstercms-cam-")); const profile = join(this.dir, ".profile"); await mkdir(profile, { recursive: true });
     this.b = await openBrowser(profile, true); if (!this.b) this.failed = true; return this.b;
   }
-  async look(url: string, width: number, scroll: number, label: string): Promise<ToolResult> {
+  /* Looks run one at a time, and each has its own time limit well inside the agent's per-tool limit (AGENT_TOOL_TIMEOUT_SEC, 240 s). Before, a frozen browser call
+     waited 60 s per call, so one look could outlast the tool limit; the agent moved on while that look kept running, and its retry later closed the browser
+     under the NEXT look, so every second look froze too (seen in a queue test: 4 of 19 looks lost, 16 minutes wasted). Now a frozen look closes its browser,
+     a fresh one is opened, and the look is tried once more before the agent is told. */
+  private chain: Promise<unknown> = Promise.resolve();
+  /** anchor: the start of a heading to scroll to (its section top), instead of a position that moves while a builder page loads its pictures. */
+  async look(url: string, width: number, scroll: number, label: string, anchor?: string): Promise<ToolResult> {
+    const run = this.chain.then(() => this.lookGuarded(url, width, scroll, label, anchor)); this.chain = run.catch(() => {}); return run;
+  }
+  private async lookGuarded(url: string, width: number, scroll: number, label: string, anchor?: string): Promise<ToolResult> {
+    const limit = Number(process.env.LOOK_TIMEOUT_SEC) || 75;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try { return await Promise.race([this.lookOnce(url, width, scroll, label, anchor), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("look timed out")), limit * 1000); })]); }
+      catch { await this.reset(); }
+      finally { if (timer) clearTimeout(timer); }
+    }
+    return { text: `The browser did not answer within ${limit} seconds, twice, so ${label} was not seen at this position. Try another position once; otherwise work from the files and run_checks, and say in your report that this part was not seen.` };
+  }
+  private async reset() {
+    const old = this.b; this.b = null; this.failed = false; this.at = { url: "", width: 0 };
+    if (old) await Promise.race([old.close().catch(() => {}), wait(5000)]);
+  }
+  private async lookOnce(url: string, width: number, scroll: number, label: string, anchor?: string): Promise<ToolResult> {
     const b = await this.open(); if (!b) return { text: "No browser is installed on this server, so pages cannot be looked at. Work from the files and run_checks." };
-    const { cdp, sessionId: s } = b; const w = width < 600 ? 390 : width < 1000 ? 768 : 1440; const h = w === 390 ? 844 : 900;
+    const { cdp, sessionId: s } = b; const w = width < 600 ? 390 : width < 1000 ? 768 : 1440; const h = w === 390 ? 844 : 900; const T = 20_000;
     if (this.at.url !== url || this.at.width !== w) {
-      await cdp.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: w === 390 }, s);
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: w === 390 }, s, T);
       const loaded = new Promise<void>((r) => { const off = cdp.on("Page.loadEventFired", () => { off(); r(); }); setTimeout(() => { off(); r(); }, 20_000); });
-      await cdp.send("Page.navigate", { url }, s); await loaded; await wait(1800); this.at = { url, width: w };
+      await cdp.send("Page.navigate", { url }, s, T); await loaded; await wait(1800); if (this.b === b) this.at = { url, width: w };
     }
     const y = scroll > 0 && scroll <= 1 ? `Math.round(document.documentElement.scrollHeight*${scroll})` : String(Math.max(0, Math.round(scroll)));
-    await cdp.send("Runtime.evaluate", { expression: `window.scrollTo(0, ${y})` }, s); await wait(1400);
-    const shot = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 70, fromSurface: true }, s) as { data?: string };
-    const facts = await cdp.send("Runtime.evaluate", { returnByValue: true, expression: `(function(){var hs=[].slice.call(document.querySelectorAll('h1,h2,h3')).filter(function(e){var r=e.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight}).slice(0,6).map(function(e){return e.tagName+': '+(e.innerText||'').replace(/\\s+/g,' ').trim().slice(0,90)});var moving=document.getAnimations?document.getAnimations().length:0;return {y:Math.round(scrollY),height:document.documentElement.scrollHeight,headings:hs,moving:moving,sideways:document.documentElement.scrollWidth>innerWidth+1}})()` }, s) as { result?: { value?: { y: number; height: number; headings: string[]; moving: number; sideways: boolean } } };
+    if (anchor) {
+      // walk down once so lazy pictures take their room, then put the section that holds the heading at the top, under a fixed header
+      await cdp.send("Runtime.evaluate", { awaitPromise: true, expression: `(async function(){var H=document.documentElement.scrollHeight;for(var y=0;y<H;y+=700){scrollTo(0,y);await new Promise(function(r){setTimeout(r,60)})}})()` }, s, T);
+      const a = JSON.stringify(anchor.replace(/s+/g, " ").trim().slice(0, 40).toLowerCase());
+      await cdp.send("Runtime.evaluate", { expression: `(function(){var a=${a};var hs=[].slice.call(document.querySelectorAll('h1,h2,h3'));var h=hs.find(function(e){var t=(e.innerText||'').replace(/\s+/g,' ').trim().toLowerCase();return t.length>=4&&(a.indexOf(t.slice(0,20))===0||t.indexOf(a.slice(0,20))===0)});if(!h){scrollTo(0,${y});return}var sec=h.closest('section,footer')||h;var hd=document.querySelector('header');var off=hd&&/fixed|sticky/.test(getComputedStyle(hd).position)?hd.offsetHeight:0;scrollTo(0,Math.max(0,sec.getBoundingClientRect().top+scrollY-off))})()` }, s, T); await wait(1400);
+    } else { await cdp.send("Runtime.evaluate", { expression: `window.scrollTo(0, ${y})` }, s, T); await wait(1400); }
+    // entrance animations and transitions that have an end are finished before the picture (a page the browser is not painting can stay frozen at their start,
+    // which showed a correct hero as empty); endless ones (marquees, pulses) keep running
+    await cdp.send("Runtime.evaluate", { expression: `(document.getAnimations?document.getAnimations():[]).forEach(function(a){try{var t=a.effect&&a.effect.getComputedTiming();if(t&&isFinite(t.endTime))a.finish()}catch(e){}})` }, s, T); await wait(150);
+    await cdp.send("Page.bringToFront", {}, s, T).catch(() => {});   // a page in the background may not be painted, and its screenshot then waits
+    const shot = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 70, fromSurface: true }, s, T) as { data?: string };
+    const facts = await cdp.send("Runtime.evaluate", { returnByValue: true, expression: `(function(){var hs=[].slice.call(document.querySelectorAll('h1,h2,h3')).filter(function(e){var r=e.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight}).slice(0,6).map(function(e){return e.tagName+': '+(e.innerText||'').replace(/\\s+/g,' ').trim().slice(0,90)});var moving=document.getAnimations?document.getAnimations().length:0;return {y:Math.round(scrollY),height:document.documentElement.scrollHeight,headings:hs,moving:moving,laid:Math.max(document.documentElement.scrollWidth,innerWidth)}})()` }, s, T) as { result?: { value?: { y: number; height: number; headings: string[]; moving: number; laid: number } } };
     const f = facts.result?.value;
-    return { text: `${label} at ${w}px wide, scrolled to ${f?.y ?? 0}px of ${f?.height ?? "?"}px.${f?.headings?.length ? ` Headings in view: ${f.headings.join(" | ")}.` : ""} Animations running now: ${f?.moving ?? 0}.${f?.sideways ? " The page scrolls sideways at this width." : ""}`, images: shot.data ? [{ type: "image/jpeg", b64: shot.data }] : [] };
+    // compared with the SCREEN width: on a phone a too-wide page widens the layout itself (innerWidth grows too), so scrollWidth > innerWidth never shows it
+    const wide = f && f.laid > w + 1 ? ` The page is laid out ${f.laid}px wide on a ${w}px screen: something is too wide, so a phone shows the page zoomed out. Find and fix it.` : "";
+    return { text: `${label} at ${w}px wide, scrolled to ${f?.y ?? 0}px of ${f?.height ?? "?"}px.${f?.headings?.length ? ` Headings in view: ${f.headings.join(" | ")}.` : ""} Animations running now: ${f?.moving ?? 0}.${wide}`, images: shot.data ? [{ type: "image/jpeg", b64: shot.data }] : [] };
+  }
+  /** The section-by-section blueprint of a page, read in the same browser (one at a time with the looks, with the same time limit). */
+  async blueprint(url: string, whose: "reference" | "site"): Promise<{ bp: Blueprint; text: string } | null> {
+    const run = this.chain.then(async () => {
+      const limit = (Number(process.env.LOOK_TIMEOUT_SEC) || 75) * 1000; let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const b = await this.open(); if (!b) return null;
+        this.at = { url: "", width: 0 };   // the blueprint navigates and scrolls the page itself
+        return await Promise.race([readBlueprint(b, url, whose), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("blueprint timed out")), limit); })]);
+      } catch { await this.reset(); return null; }
+      finally { if (timer) clearTimeout(timer); }
+    });
+    this.chain = run.catch(() => {}); return run;
   }
   async close() { await this.b?.close(); this.b = null; if (this.dir) await rm(this.dir, { recursive: true, force: true }).catch(() => {}); }
 }
@@ -95,11 +144,16 @@ export async function claudeBuild(ref: Ref, brief: Brief, o: ClaudeBuildOptions 
   const prompt = o.prompt?.trim() || buildClaudePrompt({ ref, brief, existing: o.existing, clientSite: o.clientSite, ownImages: start.filter((f) => f.path.startsWith("images/photo-")).map((f) => f.path), hasLogo: !!o.logo, screens: o.screens?.length });
   // five representative screenshots (top, middle, bottom, a moving moment, the phone), each named exactly as attached
   const picked = pickReferenceShots((intel?.shots ?? []).map((s, i) => ({ s, label: intel?.shotLabels?.[i] ?? "the reference" })), intel?.shotLabels ?? [], 5);
-  const task = `${prompt}${intel?.facts ? `\n\nMEASURED ON THE REFERENCE (a real browser, before you started)\n${picked.length ? `The ${picked.length} attached picture(s), in order: ${picked.map((p, i) => `${i + 1}) ${p.label}`).join("; ")}. Use look_at_reference to see any other part.\n` : ""}${intel.facts}` : ""}`;
-
   const refBase = ref.preview && /^https:\/\//i.test(ref.preview) ? new URL(ref.preview) : null;
   const clientBase = o.clientSite ? (() => { try { return new URL(/^https?:\/\//i.test(o.clientSite!) ? o.clientSite! : `https://${o.clientSite}`); } catch { return null; } })() : null;
   const cam = new PageCam(); const textFiles = () => state.files.filter((f) => !f.b64);
+  // the blueprint of the reference: its sections and the components in each, so the agent rebuilds the composition and not only the mood of the screenshots
+  step("Reading the reference section by section…");
+  let refBp: Blueprint | null = null;
+  if (refBase) { const got = await cam.blueprint(refBase.toString(), "reference"); if (got?.bp.sections.length) refBp = got.bp; else notes.push("The reference's sections could not be read in the browser, so the agent worked from screenshots only."); }
+  const refBpText = refBp ? blueprintText(refBp, "reference") : "";
+  const measured = [intel?.facts ? `${picked.length ? `The ${picked.length} attached picture(s), in order: ${picked.map((p, i) => `${i + 1}) ${p.label}`).join("; ")}. Use look_at_reference to see any other part.\n` : ""}${intel.facts}` : "", refBpText].filter(Boolean).join("\n\n");
+  const task = `${prompt}${measured ? `\n\nMEASURED ON THE REFERENCE (a real browser, before you started)\n${measured}` : ""}`;
   const changed = () => o.onFiles?.(state.files);
   const put = (path: string, content: string, b64 = false) => { state.files = state.files.some((f) => f.path === path) ? state.files.map((f) => (f.path === path ? { path, content, ...(b64 ? { b64: true } : {}) } : f)) : [...state.files, { path, content, ...(b64 ? { b64: true } : {}) }]; };
 
@@ -133,15 +187,65 @@ export async function claudeBuild(ref: Ref, brief: Brief, o: ClaudeBuildOptions 
         const page = String(a.page || "index.html").replace(/^\/+/, "");
         return withServedSite(state.files, (base) => cam.look(`${base}/${page}`, Number(a.width) || 1440, Number(a.scroll) || 0, `Your site ${page}`));
       } },
+    { name: "read_blueprint", description: "Read a page section by section: each section's place, ground, layout, label above the heading, heading and its accent words, repeated cards (how many, what one holds), pictures and mock-ups (phones, floating cards), controls (tabs, toggles, accordions, forms, marquees), buttons and motion. of = \"reference\" (another page of the reference with page) or \"site\" (your page, to check it against the reference's blueprint).", parameters: { type: "object", properties: { of: { type: "string", enum: ["reference", "site"] }, page: { type: "string" } }, required: ["of"] },
+      run: async (a) => {
+        if (a.of === "site") {
+          if (!state.files.some((f) => /\.html$/i.test(f.path))) return { text: "There is no page yet. Write index.html first." };
+          const page = String(a.page || "index.html").replace(/^\/+/, "");
+          const got = await withServedSite(state.files, (base) => cam.blueprint(`${base}/${page}`, "site"));
+          return { text: got?.text || "Your page could not be read in the browser." };
+        }
+        if (!refBase) return { text: "This reference has no live website address." };
+        if (!a.page && refBpText) return { text: refBpText };
+        let u: URL; try { u = new URL(String(a.page || refBase.pathname), refBase); } catch { return { text: "That is not a page address." }; }
+        if (u.host !== refBase.host) return { text: `Only pages of ${refBase.host} can be read with this tool.` };
+        const got = await cam.blueprint(u.toString(), "reference"); return { text: got?.text || "The reference page could not be read." };
+      } },
+    { name: "compare_sections", description: "See one section of the REFERENCE and the matching section of YOUR site side by side (two screenshots at the top of each section, desktop 1440 or phone 390), with both blueprints of those sections, so you can fix the differences in composition, spacing, type and components. ref_section and site_section are section numbers from the blueprints (S1, S2...).", parameters: { type: "object", properties: { ref_section: { type: "number" }, site_section: { type: "number" }, page: { type: "string" }, width: { type: "number" } }, required: ["ref_section", "site_section"] },
+      run: async (a) => {
+        if (!refBase || !refBp) return { text: "The reference's sections were not read, so sections cannot be compared. Use look_at_reference and look_at_site at the same scroll positions." };
+        if (!state.files.some((f) => /\.html$/i.test(f.path))) return { text: "There is no page yet. Write index.html first." };
+        const page = String(a.page || "index.html").replace(/^\/+/, ""); const width = Number(a.width) || 1440;
+        const rs = refBp.sections.find((s) => s.i === Number(a.ref_section)); if (!rs) return { text: `The reference has sections S1 to S${refBp.sections.length}.` };
+        return withServedSite(state.files, async (base) => {
+          const mine = await cam.blueprint(`${base}/${page}`, "site"); if (!mine?.bp.sections.length) return { text: "Your page could not be read in the browser." };
+          const ms = mine.bp.sections.find((s) => s.i === Number(a.site_section)); if (!ms) return { text: `Your page has sections S1 to S${mine.bp.sections.length}.` };
+          // on a phone the sections sit lower down, so the picture is taken at the same share of the page
+          const at = (s: BpSection, h: number) => (s.y <= 1 ? 0 : width < 1000 ? Math.min(1, s.y / Math.max(h, 1)) : s.y);   // look() reads 0 to 1 as a share of the page and more as pixels
+          const one = (bp: Blueprint, s: BpSection, label: string) => blueprintText({ ...bp, sections: [s] }, label === "reference" ? "reference" : "site").split("\n").slice(1).join("\n");
+          const r = await cam.look(refBase.toString(), width, at(rs, refBp!.height), `Reference S${rs.i}`, rs.heading?.text);
+          const m = await cam.look(`${base}/${page}`, width, at(ms, mine.bp.height), `Your S${ms.i}`, ms.heading?.text);
+          return { text: `LEFT PICTURE = reference S${rs.i}, RIGHT PICTURE = your S${ms.i}.\nREFERENCE:\n${one(refBp!, rs, "reference")}\n${r.text}\nYOURS:\n${one(mine.bp, ms, "site")}\n${m.text}\nName every difference in composition, components, spacing, type and motion, then fix the biggest ones.`, images: [...(r.images ?? []), ...(m.images ?? [])] };
+        });
+      } },
     { name: "read_client_page", description: "Read the words and links of a page of the CLIENT's own current website (their content and facts).", parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
       run: async (a) => {
         if (!clientBase) return { text: "No client website was given. Use the client facts in the task." };
         let u: URL; try { u = new URL(String(a.url), clientBase); } catch { return { text: "That is not a page address." }; }
         if (u.host !== clientBase.host) return { text: `Only pages of ${clientBase.host} can be read with this tool.` };
-        try { return { text: await readPage(u.toString()) }; } catch (e) { return { text: `It could not be read: ${(e as Error).message}` }; }
+        try {
+          const plain = await readPage(u.toString());
+          // a page built by scripts has almost no words in its download: read it in the real browser instead (scrolled, accordions opened)
+          if (plain.split("LINKS ON THIS PAGE")[0].trim().length < 300) {
+            const live = await readLive(u.toString()).catch(() => null);
+            if (live?.text) return { text: `${live.text.slice(0, 20_000)}\n\nLINKS ON THIS PAGE:\n${live.links.filter((l) => { try { return new URL(l.href).host === clientBase.host; } catch { return false; } }).map((l) => `${l.text} -> ${l.href}`).slice(0, 40).join("\n")}\n(Read in a real browser because the page is built by scripts.)` };
+          }
+          return { text: plain };
+        } catch (e) { return { text: `It could not be read: ${(e as Error).message}` }; }
       } },
     { name: "run_checks", description: "Run the site's full check: pages, links, phone layout, motion, brand colour, contrast, contacts, AI look, and facts the client did not give. Returns what is not ok.", parameters: { type: "object", properties: {} },
-      run: async () => { const cs = [...probeSite(state.files, brief), ...finalVerify(state.files, brief, { existingText: o.existing })]; const bad = cs.filter((c) => c.status !== "ok"); return { text: bad.length ? bad.map((c) => `- [${c.status}] ${c.id}: ${c.label}. ${c.detail}`).join("\n") : `All ${cs.length} checks are ok.` }; } },
+      run: async () => {
+        const cs = [...probeSite(state.files, brief), ...finalVerify(state.files, brief, { existingText: o.existing })];
+        // the generic "AI look" rules (no glow, few gradients, small radii, few shadows, no floating cards, no pill above headings) fought a reference that uses
+        // exactly those things (CoinCraft): the agent was told to remove the reference's own style. While a live reference is followed they are reported as
+        // questions to settle against the reference with compare_sections, not as faults.
+        const followRef = !!refBp && brief.fidelity !== "loose";
+        const styleOnly = (id: string) => /^slop-(glow|gradients|gradient-text|floating|radius|shadows|pills|same-grid|icon-circles)$/.test(id);
+        const bad = cs.filter((c) => c.status !== "ok" && !(followRef && styleOnly(c.id)));
+        const asks = followRef ? cs.filter((c) => c.status !== "ok" && styleOnly(c.id)) : [];
+        const head = bad.length ? bad.map((c) => `- [${c.status}] ${c.id}: ${c.label}. ${c.detail}`).join("\n") : `All ${cs.length - asks.length} checks are ok.`;
+        return { text: head + (asks.length ? `\n\nSTYLE TO MATCH WITH THE REFERENCE (not faults while you follow it): ${asks.map((c) => c.detail).join(" ")} Keep each one only where the reference's matching section has it too.` : "") };
+      } },
     { name: "test_behaviour", description: "Click through the site in a real browser: phone menu, tabs, steppers, filters, typing effects, script errors. Returns what failed.", parameters: { type: "object", properties: {} },
       run: async () => { const r = await behaviourChecks(state.files); if (!r.available) return { text: "No browser is installed on this server." }; const bad = r.checks.filter((c) => c.status !== "ok"); return { text: `Tested: ${r.ran.join(", ") || "nothing interactive found"}.\n${bad.length ? bad.map((c) => `- [${c.status}] ${c.label}: ${c.detail}`).join("\n") : "Everything that was tested works."}` }; } },
     { name: "add_motion_kit", description: "Add tested animation modules (css/kit.css and js/kit.js) and get back how to use them: the data- attributes and classes, and the two tags to put in every page (kit.css BEFORE your style.css, kit.js before </body>).", parameters: { type: "object", properties: { modules: { type: "array", items: { type: "string" } } }, required: ["modules"] },
@@ -181,6 +285,6 @@ ${forKind([TYPOGRAPHY, COLOUR, LAYOUT, MOTION, ANTI_SLOP, CRAFT, RESPONSIVE, ACC
   if (credits.length) files = [...files, { path: "images/CREDITS.txt", content: Buffer.from(`Free online photos used on this site (CC0 / public domain):\n\n${credits.join("\n")}\n`).toString("base64"), b64: true }];
   const left = finalVerify(files, brief, { existingText: o.existing }).filter((c) => c.status === "fail");
   if (left.length) notes.push(`Still to check: ${left.map((c) => `${c.label} (${c.detail.slice(0, 120)})`).join("; ")}.`);
-  notes.unshift(`Built by one AI agent in ${res.steps} step(s): ${res.calls.filter((c) => c.name === "write_file").length} file write(s), ${res.calls.filter((c) => /^look_at/.test(c.name)).length} look(s) in the browser, ${res.calls.filter((c) => c.name === "run_checks" || c.name === "test_behaviour").length} check run(s).`);
+  notes.unshift(`Built by one AI agent in ${res.steps} step(s): ${res.calls.filter((c) => c.name === "write_file").length} file write(s), ${res.calls.filter((c) => /^(look_at|compare_sections|read_blueprint)/.test(c.name)).length} look(s) in the browser, ${res.calls.filter((c) => c.name === "run_checks" || c.name === "test_behaviour").length} check run(s).`);
   return { files, notes, prompt, steps: res.steps, stopped: res.stopped, summary: res.text };
 }

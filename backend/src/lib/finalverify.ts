@@ -17,7 +17,7 @@ const isEl = (n: AnyNode): n is Element => n.type === "tag";
 const walk = (ns: AnyNode[], f: (e: Element) => void) => { for (const n of ns) { if (!isEl(n)) continue; f(n); walk(n.children, f); } };
 const textOf = (n: AnyNode): string => (n.type === "text" ? (n as unknown as { data: string }).data : isEl(n) && !/^(script|style|svg|noscript)$/.test(n.name) ? n.children.map(textOf).join(" ") : "");
 /** Text without the product mockups (windows, phones, floating cards): their figures are sample data, allowed only when the page says so. */
-const textNoMockups = (n: AnyNode): string => (n.type === "text" ? (n as unknown as { data: string }).data : isEl(n) && !/^(script|style|svg|noscript)$/.test(n.name) && !/\bui-(window|phone|float)\b/.test(n.attribs.class ?? "") ? n.children.map(textNoMockups).join(" ") : "");
+const textNoMockups = (n: AnyNode): string => (n.type === "text" ? (n as unknown as { data: string }).data : isEl(n) && !/^(script|style|svg|noscript)$/.test(n.name) && !/\bui-(window|phone|float|sample)\b/.test(n.attribs.class ?? "") ? n.children.map(textNoMockups).join(" ") : "");
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const digits = (s: string) => s.replace(/\D/g, "");
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_-]+/g, "-");

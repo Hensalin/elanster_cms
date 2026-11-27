@@ -37,3 +37,11 @@ test("vendor tags load libraries before the site's own script, styles first", ()
   assert.ok(t.body.indexOf("gsap.min.js") < t.body.indexOf("ScrollTrigger.min.js"));
   assert.match(t.head, /swiper-bundle\.min\.css/);
 });
+
+test("copyright, trademark and arrow signs are not counted as emoji", () => {
+  const page = (n: number) => ({ path: `p${n}.html`, content: `<html><body><footer>© 2026 Acme® Plan™ Back to top ↑ ↔</footer></body></html>` });
+  const r = designChecks([page(1), page(2), page(3)]);
+  assert.equal(r.find((c) => c.id === "slop-emoji")?.status, "ok");
+  const real = designChecks([{ path: "index.html", content: "<html><body><p>🚀 ✨ ❤️</p></body></html>" }]);
+  assert.equal(real.find((c) => c.id === "slop-emoji")?.status, "warn");
+});
