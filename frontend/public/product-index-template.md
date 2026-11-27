@@ -89,10 +89,34 @@ How to fill it:
 - Demo booking link:
 - Social links:
 
-## 12. Brand
-- Main colour (hex):
-- Second colour (hex, optional):
-- Fonts you already use (optional):
+## 12. Theme (your colours, type and motion: these WIN over the reference)
+<!-- The reference gives the layout and components. This section gives how it looks and moves. Leave a line empty to let the reference decide. -->
+### Colours
+- Primary (buttons, links, highlights): <#hex>
+- Primary dark (hover and pressed): <#hex>
+- Secondary (a second accent, optional): <#hex>
+- Highlight (light accent on dark grounds, optional): <#hex>
+- Background (the page): <#hex>
+- Surface (cards and panels): <#hex>
+- Dark band (dark sections and footer): <#hex>
+- Text: <#hex>
+- Muted text: <#hex>
+- Border: <#hex>
+- Gradient (optional): <e.g. #f6e9e0 to #ead2c2>
+### Type and shape
+- Heading font: <Google Fonts name>
+- Body font: <Google Fonts name>
+- Heading weight: <400 / 500 / 600 / 700>
+- Corner radius: <sharp 4px / soft 12px / round 24px / pill>
+- Shadows: <none / soft / deep>
+### Motion
+- Overall: <calm / lively / none>
+- Speed: <slow / normal / fast>
+- Use these effects:
+  - <one per line, from: fade-up reveal, staggered cards, word-by-word heading, parallax picture, marquee strip, floating cards, hover lift, number count-up, sticky steps, typing chat, smooth scroll, tilt on hover>
+- Only these effects: <yes = no other motion / no = the reference's other motion may stay>
+- Never use:
+  - <one per line>
 - Logo file: <upload in the form>
 - Words to avoid:
 

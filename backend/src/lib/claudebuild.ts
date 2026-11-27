@@ -12,6 +12,8 @@ import { buildClaudePrompt } from "./claudeprompt";
 import { refIntel } from "./refintel";
 import { pickReferenceShots } from "./refscan";
 import { readLive } from "./liveread";
+import { hasTheme, themeCheck } from "./clienttheme";
+import { isProductIndex, parseProductIndex } from "./productindex";
 import { blueprintText, readBlueprint, type Blueprint, type BpSection } from "./refblueprint";
 import { openBrowser, withServedSite, type OpenBrowser } from "./rendercheck";
 import { assertPublicUrl, safeFetch } from "./netguard";
@@ -147,6 +149,8 @@ export async function claudeBuild(ref: Ref, brief: Brief, o: ClaudeBuildOptions 
   const refBase = ref.preview && /^https:\/\//i.test(ref.preview) ? new URL(ref.preview) : null;
   const clientBase = o.clientSite ? (() => { try { return new URL(/^https?:\/\//i.test(o.clientSite!) ? o.clientSite! : `https://${o.clientSite}`); } catch { return null; } })() : null;
   const cam = new PageCam(); const textFiles = () => state.files.filter((f) => !f.b64);
+  // the client's own theme (product index section 12): checked in run_checks and at the end
+  const clientTheme = o.existing && isProductIndex(o.existing) ? parseProductIndex(o.existing).index.theme : null;
   // the blueprint of the reference: its sections and the components in each, so the agent rebuilds the composition and not only the mood of the screenshots
   step("Reading the reference section by section…");
   let refBp: Blueprint | null = null;
@@ -235,7 +239,7 @@ export async function claudeBuild(ref: Ref, brief: Brief, o: ClaudeBuildOptions 
       } },
     { name: "run_checks", description: "Run the site's full check: pages, links, phone layout, motion, brand colour, contrast, contacts, AI look, and facts the client did not give. Returns what is not ok.", parameters: { type: "object", properties: {} },
       run: async () => {
-        const cs = [...probeSite(state.files, brief), ...finalVerify(state.files, brief, { existingText: o.existing })];
+        const cs = [...probeSite(state.files, brief), ...finalVerify(state.files, brief, { existingText: o.existing }), ...(hasTheme(clientTheme) ? themeCheck(state.files, clientTheme) : [])];
         // the generic "AI look" rules (no glow, few gradients, small radii, few shadows, no floating cards, no pill above headings) fought a reference that uses
         // exactly those things (CoinCraft): the agent was told to remove the reference's own style. While a live reference is followed they are reported as
         // questions to settle against the reference with compare_sections, not as faults.
@@ -284,6 +288,7 @@ ${forKind([TYPOGRAPHY, COLOUR, LAYOUT, MOTION, ANTI_SLOP, CRAFT, RESPONSIVE, ACC
   { const p = pruneKit(files); files = p.files; if (p.removed.length) notes.push(`Animation modules that no page used were removed: ${p.removed.join(", ")}.`); }
   if (credits.length) files = [...files, { path: "images/CREDITS.txt", content: Buffer.from(`Free online photos used on this site (CC0 / public domain):\n\n${credits.join("\n")}\n`).toString("base64"), b64: true }];
   const left = finalVerify(files, brief, { existingText: o.existing }).filter((c) => c.status === "fail");
+  if (hasTheme(clientTheme)) { const off = themeCheck(files, clientTheme).filter((c) => c.status !== "ok"); notes.push(off.length ? `Your theme: ${off.map((c) => `${c.label} (${c.detail})`).join("; ")}` : "Your theme is followed: palette, main colour and the motion you chose all check out."); }
   if (left.length) notes.push(`Still to check: ${left.map((c) => `${c.label} (${c.detail.slice(0, 120)})`).join("; ")}.`);
   notes.unshift(`Built by one AI agent in ${res.steps} step(s): ${res.calls.filter((c) => c.name === "write_file").length} file write(s), ${res.calls.filter((c) => /^(look_at|compare_sections|read_blueprint)/.test(c.name)).length} look(s) in the browser, ${res.calls.filter((c) => c.name === "run_checks" || c.name === "test_behaviour").length} check run(s).`);
   return { files, notes, prompt, steps: res.steps, stopped: res.stopped, summary: res.text };

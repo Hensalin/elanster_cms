@@ -1,5 +1,6 @@
 import type { Ref } from "./framerrefs";
-import { isProductIndex } from "./productindex";
+import { isProductIndex, parseProductIndex } from "./productindex";
+import { hasTheme, themeRules } from "./clienttheme";
 import { buildDesign, type Brief } from "./aibrief";
 import { facts } from "./clonerewrite";
 import { kitCatalog } from "./motionkit";
@@ -26,6 +27,9 @@ export function buildClaudePrompt(i: ClaudePromptInput): string {
   const refUrl = ref.preview && /^https:\/\//i.test(ref.preview) ? ref.preview : ref.url;
   const pages = d.pages.map((p) => `- ${p.title} → ${p.file}`).join("\n");
   const closeness = b.fidelity === "loose" ? "Take only its mood: pacing, spacing and the kind of motion. Your own layout is fine." : b.fidelity === "inspired" ? "Keep its layout, section rhythm and animation style; colours and type are the client's." : "Follow its layout, spacing, section rhythm, type scale and animation behaviour closely; colours, fonts and every word are the client's.";
+  // the client's own theme from their product index (section 12): exact colour tokens, type, shape and motion that win over the reference
+  const theme = i.existing && isProductIndex(i.existing) ? parseProductIndex(i.existing).index.theme : null;
+  const themeBlock = hasTheme(theme) ? `\n${themeRules(theme)}\n` : "";
   const images = b.imageStyle === "illustrations" ? "Use drawn illustrations (inline SVG you write) in one consistent style." : b.imageStyle === "photos" ? "Use real photographs." : "Use the same kind of imagery the reference uses (photos, product screens, illustrations), with the client's own subject.";
 
   return `TASK: Build a complete website for ${b.name} in the design and animation style of the reference ${ref.name}.
@@ -41,14 +45,14 @@ STEP 1 - STUDY BOTH WEBSITES FIRST (with your tools, before writing any file)
 If something cannot be opened or seen, say so; never describe it as checked.
 
 STEP 2 - THE CLIENT'S THEME (not the template's)
-- Brand colour ${b.color} is the main accent (buttons, links, highlights, active states). Neutrals: background ${d.palette.background}, surface ${d.palette.surface}, text ${d.palette.text}, muted ${d.palette.muted}, border ${d.palette.border}. ${b.mode} mode. Add no other hue unless the client's own website uses it.
-- Type: headings ${d.typography.heading}; body ${d.typography.body} (${d.typography.character}). Corner radius ${d.style.radius}, shadows ${d.style.shadow}, spacing ${d.style.density}.
+${hasTheme(theme) ? "- The client gave their own theme (below): it replaces the default palette, type and shape. Where a line of it is empty, follow the reference." : `- Brand colour ${b.color} is the main accent (buttons, links, highlights, active states). Neutrals: background ${d.palette.background}, surface ${d.palette.surface}, text ${d.palette.text}, muted ${d.palette.muted}, border ${d.palette.border}. ${b.mode} mode. Add no other hue unless the client's own website uses it.
+- Type: headings ${d.typography.heading}; body ${d.typography.body} (${d.typography.character}). Corner radius ${d.style.radius}, shadows ${d.style.shadow}, spacing ${d.style.density}.`}
 - THE CLIENT'S OWN STYLE WINS: when their current website (CLIENT FACTS, or read_client_page, which also reports its fonts, colours and button shape) has its own fonts, colours, gradients or button shapes, use those instead of the defaults above. The no-AI-look rules below are about choices the client did not make; never remove the client's own brand style.
 - ${closeness}
-- Premium and intentional: strong hierarchy, generous spacing, careful alignment, one consistent system of colours, borders, radii and shadows. Not a generic template and no AI look: no purple-blue gradients, no glowing blobs, no emoji icons, no gradient text, no "Unlock / Elevate / Seamless" wording.
-
+- Premium and intentional: strong hierarchy, generous spacing, careful alignment, one consistent system of colours, borders, radii and shadows. Not a generic template and no AI look: ${hasTheme(theme) ? "no decoration the client's theme and the reference do not have (their own colours and gradients are never 'AI look')" : "no purple-blue gradients, no glowing blobs"}, no emoji icons, no gradient text, no "Unlock / Elevate / Seamless" wording.
+${themeBlock}
 STEP 3 - ANIMATION (meaningful, coordinated with the story, never in the way)
-Match what the reference really does. Choose from: hero text revealed word by word or line by line; sections and cards entering in a stagger; picture reveals with clip-path masks; pictures scaling or moving with the scroll; parallax layers; sticky sections whose content changes with the scroll; animated feature cards and overlapping layouts; button and navigation hover states; counters or marquees ONLY for real content; FAQ accordion; smooth anchor scrolling; a short intro only if it helps.
+${hasTheme(theme) && (theme.motion.use.length || theme.motion.never.length || /none/i.test(theme.motion.overall)) ? (theme.motion.only ? "The client's theme (STEP 2) lists the ONLY motion to use: it decides. Use the reference only for WHERE each effect goes." : "Use every effect the client's theme (STEP 2) lists and none it forbids; keep the reference's other motion where it fits.") : "Match what the reference really does."} Choose from: hero text revealed word by word or line by line; sections and cards entering in a stagger; picture reveals with clip-path masks; pictures scaling or moving with the scroll; parallax layers; sticky sections whose content changes with the scroll; animated feature cards and overlapping layouts; button and navigation hover states; counters or marquees ONLY for real content; FAQ accordion; smooth anchor scrolling; a short intro only if it helps.
 - add_motion_kit gives ready, tested modules (call it first and read what it returns):
 ${kitCatalog()}
 - add_library can add these local libraries (use only what you need):

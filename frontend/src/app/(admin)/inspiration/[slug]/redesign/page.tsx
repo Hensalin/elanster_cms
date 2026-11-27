@@ -317,7 +317,7 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
 }
 
 /** The words of an HTML or text file (headings, paragraphs, buttons, list items), one per line. Scripts, styles and pictures are dropped; the file is never run. */
-type IndexResult = { understood: string[]; missing: string[]; warnings: string[]; fill: Record<string, string | string[]>; conflicts: { field: string; form: string; index: string }[]; screens: string[] };
+type IndexResult = { understood: string[]; missing: string[]; warnings: string[]; fill: Record<string, string | string[]>; conflicts: { field: string; form: string; index: string }[]; screens: string[]; fromHtml: boolean; indexText: string; theme: { colours: Record<string, string>; headingFont: string; radius: string; motion: { use: string[]; never: string[] } } };
 const FIELD_NAMES: Record<string, string> = { name: "Business name", purpose: "Website purpose", about: "What you do", audience: "Who it is for", services: "Services", pains: "Worries", different: "What is different", limits: "What you are not", phone: "Phone", email: "Email", whatsapp: "WhatsApp", address: "Address", social: "Links", goals: "Goals", color2: "Second colour" };
 
 /** The PRODUCT INDEX upload (docs/product-index-template.md): one file with everything about the product, the way Claude learns it from a
@@ -328,22 +328,27 @@ function IndexUpload({ form, onApply, onUse }: { form: Record<string, string | s
   const read = async (file: File) => {
     setBusy(true); setErr(""); setRes(null); setName(file.name);
     try {
-      const text = (await file.text()).slice(0, 40000);
-      const r: IndexResult = await api("/api/v1/admin/product-index", { method: "POST", body: { text, form } });
-      onApply(r.fill, text); setRes(r);
+      const text = (await file.text()).slice(0, 400000);
+      const r: IndexResult = await api("/api/v1/admin/product-index", { method: "POST", body: { text, fileName: file.name, form } });
+      // an HTML page comes back as the index the CMS made from it (its theme and words): that is what the AI reads
+      onApply(r.fill, r.indexText || text); setRes(r);
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   };
   return (<div className="field" style={{ background: "var(--soft)", border: "1px solid var(--line)", borderRadius: 12, padding: 14 }}>
     <label style={{ display: "flex", alignItems: "center", gap: 6 }}><Sparkles size={15} /> Product index <span className="mut">(optional, recommended: one file with everything about your product)</span></label>
-    <small className="mut" style={{ display: "block", margin: "4px 0 10px" }}>Fill the template once (features, steps, roles or plans, screens, FAQ, sample data for the screens) and upload it. It fills this form, and the AI reads all of it, so every section of the reference can get real content.</small>
+    <small className="mut" style={{ display: "block", margin: "4px 0 10px" }}>Your own homepage saved as .html works too: its colours, fonts, corners and motion become your theme, and its words your content. Or fill the template once (features, steps, roles or plans, screens, FAQ, sample data for the screens) and upload it. It fills this form, and the AI reads all of it, so every section of the reference can get real content.</small>
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-      <label className="btn dark sm" style={{ cursor: busy ? "wait" : "pointer" }}>{busy ? <><Loader2 size={13} className="spin" /> Reading…</> : "Upload product index (.md)"}
-        <input type="file" accept=".md,.txt,text/markdown,text/plain" hidden disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) read(file); }} /></label>
+      <label className="btn dark sm" style={{ cursor: busy ? "wait" : "pointer" }}>{busy ? <><Loader2 size={13} className="spin" /> Reading…</> : "Upload product index or your homepage (.md / .html)"}
+        <input type="file" accept=".md,.txt,.html,.htm,text/markdown,text/plain,text/html" hidden disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) read(file); }} /></label>
       <a className="btn sm" href="/product-index-template.md" download>Download the template</a>
     </div>
     {err && <small role="alert" style={{ display: "block", marginTop: 8, color: "var(--danger, #b42318)" }}><CircleAlert size={13} style={{ verticalAlign: "-2px" }} /> {err}</small>}
     {res && <div role="status" style={{ marginTop: 10, fontSize: 13, display: "grid", gap: 6 }}>
       <div><Check size={13} style={{ verticalAlign: "-2px", color: "var(--ok, #16a34a)" }} /> Read <b>{name}</b>: {res.understood.join(", ") || "nothing yet"}. The form fields below were filled where they were empty.</div>
+      {Object.keys(res.theme?.colours ?? {}).length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}><b>Your theme{res.fromHtml ? " (read from your page)" : ""}:</b>
+        {Object.entries(res.theme.colours).map(([role, hex]) => <span key={role} title={role} style={{ display: "inline-flex", alignItems: "center", gap: 4, border: "1px solid var(--line)", borderRadius: 999, padding: "2px 8px 2px 3px" }}><i style={{ width: 14, height: 14, borderRadius: "50%", background: hex, border: "1px solid rgba(0,0,0,.15)" }} />{role} {hex}</span>)}
+        {res.theme.headingFont && <span className="mut">· font {res.theme.headingFont.split(",")[0]}</span>}{res.theme.radius && <span className="mut">· corners {res.theme.radius}</span>}
+        {res.theme.motion.use.length > 0 && <span className="mut">· motion: {res.theme.motion.use.join(", ")}</span>}</div>}
       {res.missing.length > 0 && <div className="mut">Not in the file: {res.missing.join("; ")}.</div>}
       {res.warnings.map((w) => <div key={w} style={{ color: "var(--warn, #b54708)" }}>{w}</div>)}
       {res.conflicts.length > 0 && <div style={{ display: "grid", gap: 6 }}><b>Your typed value and the index differ. Pick one:</b>
