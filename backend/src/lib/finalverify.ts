@@ -1,4 +1,5 @@
 import { parseDocument } from "htmlparser2";
+import { indexFactsOnly } from "./productindex";
 import type { AnyNode, Element } from "domhandler";
 import type { DraftFile } from "@/db/schema";
 import { htmlPages } from "./pagemanager";
@@ -85,7 +86,8 @@ export function finalVerify(files: DraftFile[], brief: BriefLike, o: { existingT
   if (pages.some((p) => p.forms.length)) add("forms", loose.length && !scripted ? "warn" : "ok", "Forms are connected", loose.length && !scripted ? `${loose.length} form(s) (${list([...new Set(loose)], 3)}) submit to nowhere: no address, no mailto and no script. Visitors would think a message was sent when it was not. Connect a form service or replace the form with the client's email and phone.` : "Every form has a destination or a script that handles it.");
 
   // nothing claimed that the client never said
-  const src = sourceText(brief, o.existingText ?? "");
+  // a product index's SAMPLE DATA section holds values for mock-ups only: they are not facts the page may state in its own words
+  const src = sourceText(brief, indexFactsOnly(o.existingText ?? ""));
   const srcDigits = digits(src);
   const claims = new Set<string>();
   for (const p of pages) {

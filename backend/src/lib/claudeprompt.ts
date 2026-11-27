@@ -1,4 +1,5 @@
 import type { Ref } from "./framerrefs";
+import { isProductIndex } from "./productindex";
 import { buildDesign, type Brief } from "./aibrief";
 import { facts } from "./clonerewrite";
 import { kitCatalog } from "./motionkit";
@@ -10,7 +11,13 @@ import { siteTypeOf } from "./prompts";
    they can read and change it, and then handed to the agent (claudebuild.ts), which has tools to open both websites in a real browser, write files, look at its own
    result and fix it. The measured facts of the reference are added at build time (they need the browser), below whatever the person edited. */
 
-export type ClaudePromptInput = { ref: Ref; brief: Brief; existing?: string; clientSite?: string; ownImages?: string[]; hasLogo?: boolean; screens?: number };
+/** How the agent reads a product index (docs/product-index-template.md): which part fills which kind of reference section, and what sample data is for. */
+export const INDEX_RULES = `THE CLIENT'S PRODUCT INDEX (their own facts under fixed headings; your main source: read all of it before the component map)
+- Fill the reference's sections by kind: 1 Identity -> hero heading, lead and buttons; 2 Audience -> problem or "why us" sections; 3 Features -> feature grids, cards around a mock-up, marquees of names; 4 How it works -> step rows and steppers; 5 Roles or plans -> pricing layouts (plans with their real prices, or roles with what each can and cannot do); 6 Trust and safety -> security bands; 7 Screens -> the phones, dashboards and floating cards you build in code; 8 Proof -> testimonials, logos and stats ONLY when filled in, otherwise swap those slots; 9 FAQ -> accordions; 10 Extra content -> integrations, templates, languages, team, news; 11 Contact and 12 Brand -> footer, actions and colours.
+- 13 SAMPLE DATA is only for names, records and figures INSIDE mock-ups marked Sample view. Never state a sample value as a fact in your own sentences.
+- An empty section of the index means the client has nothing for it: never fill it with invented content.`;
+
+export type ClaudePromptInput ={ ref: Ref; brief: Brief; existing?: string; clientSite?: string; ownImages?: string[]; hasLogo?: boolean; screens?: number };
 
 const list = (s: string) => s.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 
@@ -77,5 +84,5 @@ STEP 7 - CHECK YOUR WORK LIKE A PERSON (at least two rounds)
 Finish with a short report: the component map as built (reference section -> your section), animations used, each section whose content was swapped (what the reference showed there and what you put instead), any section removed and why, anything you could not check.
 
 CLIENT FACTS
-${facts(b, "")}${i.existing?.trim() ? `\n\nTHE CLIENT'S EXISTING CONTENT (their own words; use it, keep its meaning)\n${i.existing.trim().slice(0, 40_000)}` : ""}`;
+${facts(b, "")}${i.existing?.trim() ? `\n\n${isProductIndex(i.existing) ? INDEX_RULES : "THE CLIENT'S EXISTING CONTENT (their own words; use it, keep its meaning)"}\n${i.existing.trim().slice(0, 40_000)}` : ""}`;
 }

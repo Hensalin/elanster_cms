@@ -181,6 +181,17 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
         <p className="mut" style={{ display: "flex", alignItems: "flex-start", gap: 7, marginTop: 0, fontSize: 13 }}><CircleHelp size={15} style={{ flexShrink: 0, marginTop: 1 }} /> {STEPS[step].help}</p>
 
         {step === 0 && <>
+          <IndexUpload form={f} onApply={(fill, text) => {
+            // the index fills only what is still empty (or still the default); a typed value stays and is listed as a conflict
+            for (const [k, v] of Object.entries(fill)) {
+              const key = k as keyof typeof f; const cur = f[key];
+              const empty = Array.isArray(cur) ? cur.length === 0 : !String(cur ?? "").trim() || cur === DEFAULT_F[key];
+              if (key in DEFAULT_F && empty) set(key, v);
+            }
+            // the whole file goes to the AI as the client's content, before anything that was already pasted
+            const before = f.existing.trim().startsWith("# PRODUCT INDEX") ? "" : f.existing.trim();
+            set("existing", [text.trim(), before].filter(Boolean).join("\n\n").slice(0, 40000));
+          }} onUse={(k, v) => set(k as keyof typeof f, k === "goals" ? v.split(", ") : v)} />
           <div className="field"><label htmlFor="r-p">Website purpose *</label><input id="r-p" value={f.purpose} onChange={(e) => set("purpose", e.target.value)} onBlur={() => touch("purpose")} placeholder="Church website, IT company, restaurant…" /><FieldCheck touched={!!touched.purpose} state={check("purpose", f.purpose, 2, 80)} /></div>
           <div className="field"><label htmlFor="r-n">Business name *</label><input id="r-n" value={f.name} onChange={(e) => set("name", e.target.value)} onBlur={() => touch("name")} /><FieldCheck touched={!!touched.name} state={check("name", f.name, 2, 80)} /></div>
           <div className="field"><label htmlFor="r-a">What you do, in 2 or 3 sentences *</label><textarea id="r-a" rows={3} value={f.about} onChange={(e) => set("about", e.target.value)} onBlur={() => touch("about")} /><FieldCheck touched={!!touched.about} state={check("about", f.about, 10, 1200)} /></div>
@@ -306,6 +317,44 @@ export default function Redesign({ params }: { params: Promise<{ slug: string }>
 }
 
 /** The words of an HTML or text file (headings, paragraphs, buttons, list items), one per line. Scripts, styles and pictures are dropped; the file is never run. */
+type IndexResult = { understood: string[]; missing: string[]; warnings: string[]; fill: Record<string, string | string[]>; conflicts: { field: string; form: string; index: string }[]; screens: string[] };
+const FIELD_NAMES: Record<string, string> = { name: "Business name", purpose: "Website purpose", about: "What you do", audience: "Who it is for", services: "Services", pains: "Worries", different: "What is different", limits: "What you are not", phone: "Phone", email: "Email", whatsapp: "WhatsApp", address: "Address", social: "Links", goals: "Goals", color2: "Second colour" };
+
+/** The PRODUCT INDEX upload (docs/product-index-template.md): one file with everything about the product, the way Claude learns it from a
+    repository. It fills this form, goes to the AI in full as the client's content, and shows what was understood, what is missing and
+    any value that disagrees with what was typed. */
+function IndexUpload({ form, onApply, onUse }: { form: Record<string, string | string[]>; onApply: (fill: Record<string, string | string[]>, text: string) => void; onUse: (field: string, value: string) => void }) {
+  const [busy, setBusy] = useState(false); const [res, setRes] = useState<IndexResult | null>(null); const [err, setErr] = useState(""); const [name, setName] = useState("");
+  const read = async (file: File) => {
+    setBusy(true); setErr(""); setRes(null); setName(file.name);
+    try {
+      const text = (await file.text()).slice(0, 40000);
+      const r: IndexResult = await api("/api/v1/admin/product-index", { method: "POST", body: { text, form } });
+      onApply(r.fill, text); setRes(r);
+    } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+  };
+  return (<div className="field" style={{ background: "var(--soft)", border: "1px solid var(--line)", borderRadius: 12, padding: 14 }}>
+    <label style={{ display: "flex", alignItems: "center", gap: 6 }}><Sparkles size={15} /> Product index <span className="mut">(optional, recommended: one file with everything about your product)</span></label>
+    <small className="mut" style={{ display: "block", margin: "4px 0 10px" }}>Fill the template once (features, steps, roles or plans, screens, FAQ, sample data for the screens) and upload it. It fills this form, and the AI reads all of it, so every section of the reference can get real content.</small>
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      <label className="btn dark sm" style={{ cursor: busy ? "wait" : "pointer" }}>{busy ? <><Loader2 size={13} className="spin" /> Reading…</> : "Upload product index (.md)"}
+        <input type="file" accept=".md,.txt,text/markdown,text/plain" hidden disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) read(file); }} /></label>
+      <a className="btn sm" href="/product-index-template.md" download>Download the template</a>
+    </div>
+    {err && <small role="alert" style={{ display: "block", marginTop: 8, color: "var(--danger, #b42318)" }}><CircleAlert size={13} style={{ verticalAlign: "-2px" }} /> {err}</small>}
+    {res && <div role="status" style={{ marginTop: 10, fontSize: 13, display: "grid", gap: 6 }}>
+      <div><Check size={13} style={{ verticalAlign: "-2px", color: "var(--ok, #16a34a)" }} /> Read <b>{name}</b>: {res.understood.join(", ") || "nothing yet"}. The form fields below were filled where they were empty.</div>
+      {res.missing.length > 0 && <div className="mut">Not in the file: {res.missing.join("; ")}.</div>}
+      {res.warnings.map((w) => <div key={w} style={{ color: "var(--warn, #b54708)" }}>{w}</div>)}
+      {res.conflicts.length > 0 && <div style={{ display: "grid", gap: 6 }}><b>Your typed value and the index differ. Pick one:</b>
+        {res.conflicts.map((c) => <div key={c.field} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: 8 }}>
+          <div><b>{FIELD_NAMES[c.field] ?? c.field}</b>: form says “{c.form.slice(0, 120)}”, index says “{c.index.slice(0, 120)}”.</div>
+          <button type="button" className="btn sm" style={{ marginTop: 6 }} onClick={() => { onUse(c.field, c.index); setRes({ ...res, conflicts: res.conflicts.filter((x) => x !== c) }); }}>Use the index value</button>
+        </div>)}</div>}
+    </div>}
+  </div>);
+}
+
 async function textFromFile(file: File): Promise<string> {
   if (file.size > 3_000_000) throw new Error("That file is too large (3 MB at most).");
   const raw = await file.text();

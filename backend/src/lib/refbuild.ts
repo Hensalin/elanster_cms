@@ -14,7 +14,7 @@ import type { DraftFile } from "@/db/schema";
 
 const asset = z.object({ name: z.string().max(60), type: z.enum(["image/png", "image/jpeg", "image/webp"]), b64: z.string().max(3_400_000).regex(/^[A-Za-z0-9+/=]+$/) });
 export const buildBody = z.object({
-  brief: briefSchema, existing: z.string().max(8000).default(""), colors: z.array(z.string().regex(/^#[0-9a-f]{6}$/i)).max(5).default([]),
+  brief: briefSchema, existing: z.string().max(40_000).default(""), colors: z.array(z.string().regex(/^#[0-9a-f]{6}$/i)).max(5).default([]),
   logo: asset.optional(), images: z.array(asset).max(6).default([]),
   look: z.object({ html: z.string().max(200_000), css: z.string().max(300_000).default("") }).optional(),   // the client's own HTML (and CSS) to take the look from
 });
