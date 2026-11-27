@@ -29,7 +29,7 @@ test("kit modules the pages do not use are not shipped", () => {
   const ui = pruneKit([page(`<div class="ui-window">x</div>`), ...k.files]);
   assert.ok(ui.files.some((f) => f.path === "css/kit.css") && !ui.files.some((f) => f.path === "js/kit.js"));
   // everything used: unchanged
-  const all = KIT.map((m) => (({ reveal: "data-reveal", tabs: "data-tabs", marquee: "data-marquee", menu: "data-menu", stepper: "data-stepper", filter: "data-filter-group", counters: "data-count", bars: "data-bar", parallax: "data-parallax", header: "data-header", typing: "data-typing", flow: "data-flow", spark: "data-spark", dots: "data-dots", orbit: "data-orbit", ruler: "data-ruler", art: "data-art", stagger: "data-stagger" }) as Record<string, string>)[m.id]).map((a) => `<i ${a}></i>`).join("");
+  const all = KIT.map((m) => (({ reveal: "data-reveal", scramble: "data-scramble", tabs: "data-tabs", marquee: "data-marquee", menu: "data-menu", stepper: "data-stepper", filter: "data-filter-group", counters: "data-count", bars: "data-bar", parallax: "data-parallax", header: "data-header", typing: "data-typing", flow: "data-flow", spark: "data-spark", dots: "data-dots", orbit: "data-orbit", ruler: "data-ruler", art: "data-art", stagger: "data-stagger" }) as Record<string, string>)[m.id]).map((a) => `<i ${a}></i>`).join("");
   const full = buildKit(KIT); assert.deepEqual(pruneKit([page(all), ...full.files]).removed, []);
 });
 

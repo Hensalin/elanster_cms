@@ -9,11 +9,12 @@ import type { Ref } from "../src/lib/framerrefs";
 
 const page = readFileSync("bench/cases/datavicloud-home.html", "utf8");
 
-test("the theme is read from the client's own homepage: palette by role, font, corners, motion", () => {
+test("the theme is read from the client's own homepage: palette by role and motion; its type and shape are offered, not applied", () => {
   const t = themeFromHtml(page);
   assert.deepEqual(t.colours, { primary: "#615df5", secondary: "#191684", highlight: "#a8a5ff", background: "#ffffff", surface: "#f6f5ff", "dark band": "#0d0c1d", text: "#0d0c1d", muted: "#55536e", border: "#e4e2f5" });
-  assert.match(t.headingFont, /^Trebuchet MS/);
-  assert.equal(t.radius, "14px");
+  assert.equal(t.headingFont, "", "the reference keeps its fonts (Trebuchet MS replaced Accrue's type and the look was lost)");
+  assert.equal(t.radius, "");
+  assert.match(t.pageType ?? "", /font Trebuchet MS, corners 14px/);
   assert.deepEqual(t.motion.use, ["hover lift", "smooth scroll"]);
   assert.equal(t.motion.overall, "calm");
 });
@@ -58,7 +59,10 @@ test("the build prompt carries the theme as orders that win over the reference",
   const p = buildClaudePrompt({ ref: { name: "Accrue", url: "https://accrue.framer.ai/", preview: "https://accrue.framer.ai/" } as unknown as Ref, brief, existing: text, hasLogo: false, ownImages: [] });
   assert.match(p, /THE CLIENT'S THEME \(from their product index; it WINS over the reference/);
   assert.match(p, /--accent: #615df5; --accent-2: #191684; --accent-light: #a8a5ff/);
-  assert.match(p, /Corner radius: 14px/);
+  assert.match(p, /Type: the REFERENCE's own fonts/);
+  assert.match(p, /Corners and buttons: the REFERENCE's own radius/);
+  assert.match(p, /tint it with the theme colours/);
+  assert.match(text, /Your page uses font Trebuchet MS, corners 14px, soft shadows; write them below to use them instead/);
   assert.match(p, /hover lift: cards and buttons move up/);
   assert.match(p, /Use every effect the client's theme \(STEP 2\) lists/);
   assert.doesNotMatch(p, /Type: headings Inter/, "the default type is not given beside the client theme");

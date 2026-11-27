@@ -74,3 +74,14 @@ test("catalogue: Chart.js and Splitting download as local files with the expecte
   const tags = vendorTags(v.files);
   assert.match(tags.head, /splitting\.css/); assert.match(tags.body, /chart\.umd\.js/);
 });
+
+test("kit: text scramble exists and the metal art takes theme colours", async () => {
+  const { buildKit, pickKit } = await import("../src/lib/motionkit");
+  const k = buildKit(pickKit(["scramble", "art"]));
+  const js = k.files.find((f) => f.path === "js/kit.js")!.content;
+  assert.match(js, /function scramble\(\)/);
+  assert.match(js, /scramble\(\);art\(\)|art\(\);scramble\(\)/);
+  assert.match(js, /--art-light/);
+  assert.match(k.doc, /data-scramble/);
+  assert.match(k.doc, /--art-mid/);
+});

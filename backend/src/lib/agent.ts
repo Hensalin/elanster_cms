@@ -8,7 +8,9 @@ export type ToolResult = { text: string; images?: AIImage[] };
 export type Tool = { name: string; description: string; parameters: { type: "object"; properties: Record<string, unknown>; required?: string[] }; run: (args: Record<string, unknown>) => Promise<ToolResult> };
 /** `tier: "strong"` uses ANTHROPIC_STRONG_MODEL (e.g. claude-opus-5-5); `think` turns on Claude's adaptive thinking (off with AI_THINKING=0); `requestTimeoutMs` is the limit for ONE model call
     (a call that writes a whole page needs minutes). */
-export type AgentOptions = { system: string; task: string; images?: AIImage[]; tools: Tool[]; maxSteps?: number; maxTokens?: number; deadlineMs?: number; onStep?: (s: string) => void; tier?: AITier; think?: boolean; requestTimeoutMs?: number };
+export type AgentOptions = { system: string; task: string; images?: AIImage[]; tools: Tool[]; maxSteps?: number; maxTokens?: number; deadlineMs?: number; onStep?: (s: string) => void; tier?: AITier; think?: boolean; requestTimeoutMs?: number;
+  /** asked when the model wants to stop: a message sends it back to work (at most maxNudges times), null lets it finish. Used to stop a build that skipped checking sections. */
+  beforeFinish?: () => Promise<string | null>; maxNudges?: number };
 export type AgentResult = { text: string; steps: number; calls: { name: string; args: Record<string, unknown> }[]; stopped: "done" | "steps" | "time" | "error"; error?: string };
 
 export const agentProvider = (): "anthropic" | "gemini" | "compat" | "queue" | null => {
@@ -89,7 +91,7 @@ export function parseQueueAnswer(text: string): { calls: { name: string; args: R
   return { calls: [...calls, ...asked], rest: keep.join("\n").trim() };
 }
 
-async function runQueueAgent(o: AgentOptions, maxSteps: number, maxTokens: number, until: number, run: (name: string, args: Record<string, unknown>) => Promise<ToolResult>, stop: (s: AgentResult["stopped"], text: string, steps: number, error?: string) => AgentResult): Promise<AgentResult> {
+async function runQueueAgent(o: AgentOptions, maxSteps: number, maxTokens: number, until: number, run: (name: string, args: Record<string, unknown>) => Promise<ToolResult>, stop: (s: AgentResult["stopped"], text: string, steps: number, error?: string) => AgentResult, notYet: () => Promise<string | null>): Promise<AgentResult> {
   const system = `${o.system}\n\n${QUEUE_PROTOCOL(o.tools)}`;
   const messages: AIMessage[] = [{ role: "user", content: o.task, images: o.images }];
   for (let step = 1; step <= maxSteps; step++) {
@@ -98,7 +100,7 @@ async function runQueueAgent(o: AgentOptions, maxSteps: number, maxTokens: numbe
     try { text = (await askAI({ system, messages, maxTokens, tier: o.tier, think: o.think, timeoutMs: o.requestTimeoutMs })).text; }
     catch (e) { return stop("error", "", step - 1, (e as Error).message); }
     const { calls, rest } = parseQueueAnswer(text);
-    if (!calls.length) return stop("done", rest, step);
+    if (!calls.length) { const more = await notYet(); if (more) { messages.push({ role: "assistant", content: rest || "(finished)" }); messages.push({ role: "user", content: more }); continue; } return stop("done", rest, step); }
     // the transcript keeps the answer short: file bodies are already in the site, so only their names stay
     messages.push({ role: "assistant", content: `${rest}\n${calls.map((c) => c.name === "write_file" ? `(wrote ${String(c.args.path)})` : JSON.stringify({ calls: [c] })).join("\n")}`.trim() });
     const out: string[] = []; const pics: AIImage[] = [];
@@ -125,7 +127,9 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
   };
   const stop = (stopped: AgentResult["stopped"], text: string, steps: number, error?: string): AgentResult => ({ text, steps, calls, stopped, error });
 
-  if (prov === "queue") return runQueueAgent(o, maxSteps, maxTokens, until, run, stop);
+  let nudges = 0;
+  const notYet = async (): Promise<string | null> => { if (!o.beforeFinish || nudges >= (o.maxNudges ?? 3)) return null; const m = await o.beforeFinish().catch(() => null); if (m) nudges++; return m || null; };
+  if (prov === "queue") return runQueueAgent(o, maxSteps, maxTokens, until, run, stop, notYet);
 
   if (prov === "anthropic") {
     const key = process.env.ANTHROPIC_API_KEY!; const model = anthropicModel(o.tier ?? "main");
@@ -140,7 +144,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
       catch (e) { return stop("error", "", step - 1, (e as Error).message); }
       const content = j.content ?? [];
       const uses = content.filter((c) => c.type === "tool_use") as { id: string; name: string; input: Record<string, unknown> }[];
-      if (!uses.length || j.stop_reason !== "tool_use") return stop("done", content.filter((c) => c.type === "text").map((c) => String(c.text)).join(""), step);
+      if (!uses.length || j.stop_reason !== "tool_use") { const more = await notYet(); if (more) { messages.push({ role: "assistant", content }); messages.push({ role: "user", content: more }); continue; } return stop("done", content.filter((c) => c.type === "text").map((c) => String(c.text)).join(""), step); }
       messages.push({ role: "assistant", content });
       const results: Json[] = [];
       for (const u of uses) {
@@ -163,7 +167,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
       try { j = (await post(`${base}/chat/completions`, { authorization: `Bearer ${process.env.OPENAI_COMPAT_API_KEY}` }, { model, max_tokens: maxTokens, messages, tools }, "The AI provider")) as typeof j; }
       catch (e) { return stop("error", "", step - 1, (e as Error).message); }
       const msg = j.choices?.[0]?.message; const tcs = msg?.tool_calls ?? [];
-      if (!tcs.length) return stop("done", msg?.content ?? "", step);
+      if (!tcs.length) { const more = await notYet(); if (more) { messages.push({ role: "assistant", content: msg?.content ?? "" }); messages.push({ role: "user", content: more }); continue; } return stop("done", msg?.content ?? "", step); }
       messages.push({ role: "assistant", content: msg?.content ?? null, tool_calls: tcs });
       const pics: Json[] = [];
       for (const tc of tcs) {
@@ -190,7 +194,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
     catch (e) { return stop("error", "", step - 1, (e as Error).message); }
     const parts = j.candidates?.[0]?.content?.parts ?? [];
     const fcs = parts.filter((p) => p.functionCall) as { functionCall: { name: string; args?: Record<string, unknown> } }[];
-    if (!fcs.length) return stop("done", parts.map((p) => String(p.text ?? "")).join(""), step);
+    if (!fcs.length) { const more = await notYet(); if (more) { contents.push({ role: "model", parts }); contents.push({ role: "user", parts: [{ text: more }] }); continue; } return stop("done", parts.map((p) => String(p.text ?? "")).join(""), step); }
     contents.push({ role: "model", parts });   // sent back unchanged: Gemini needs its own thought signatures returned with the calls
     const back: Json[] = []; const pics: Json[] = [];
     for (const fc of fcs) {

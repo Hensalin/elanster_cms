@@ -89,3 +89,33 @@ test("agent (OpenAI-style, e.g. Grok): tool calls are answered and pictures foll
     assert.match(sent, /"role":"tool","tool_call_id":"c1","content":"w=390"/); assert.match(sent, /data:image\/png;base64,AAAA/);
   } finally { s.restore(); delete process.env.AGENT_PROVIDER; delete process.env.OPENAI_COMPAT_API_KEY; }
 });
+
+test("agent: a model that wants to stop early is sent back while beforeFinish has work, then may finish", async () => {
+  useAnthropic();
+  let asked = 0;
+  const s = stubFetch((_b, n) => n === 0 || n === 1
+    ? { stop_reason: "end_turn", content: [{ type: "text", text: "Done." }] }
+    : n === 2 ? { stop_reason: "tool_use", content: [{ type: "tool_use", id: "a", name: "check", input: {} }] }
+    : { stop_reason: "end_turn", content: [{ type: "text", text: "Checked everything." }] });
+  try {
+    let checked = false;
+    const r = await runAgent({ system: "s", task: "t", tools: [{ name: "check", description: "check", parameters: { type: "object", properties: {} }, run: async () => { checked = true; return { text: "ok" }; } }],
+      beforeFinish: async () => { asked++; return checked ? null : "NOT FINISHED YET: call check."; }, maxNudges: 3 });
+    assert.equal(r.stopped, "done");
+    assert.equal(r.text, "Checked everything.");
+    assert.ok(checked, "the nudge made it do the work");
+    assert.equal(asked, 3, "asked at each attempt to stop");
+    const msgs = s.bodies[1].messages as { role: string; content: unknown }[];
+    assert.equal(msgs[msgs.length - 1].content, "NOT FINISHED YET: call check.");
+  } finally { s.restore(); }
+});
+
+test("agent: nudges stop after maxNudges, so a stubborn model cannot loop for ever", async () => {
+  useAnthropic();
+  const s = stubFetch(() => ({ stop_reason: "end_turn", content: [{ type: "text", text: "Done." }] }));
+  try {
+    const r = await runAgent({ system: "s", task: "t", tools: [], beforeFinish: async () => "keep going", maxNudges: 2 });
+    assert.equal(r.stopped, "done");
+    assert.equal(s.bodies.length, 3);
+  } finally { s.restore(); }
+});

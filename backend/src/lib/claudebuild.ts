@@ -158,7 +158,9 @@ export async function claudeBuild(ref: Ref, brief: Brief, o: ClaudeBuildOptions 
   const refBpText = refBp ? blueprintText(refBp, "reference") : "";
   const measured = [intel?.facts ? `${picked.length ? `The ${picked.length} attached picture(s), in order: ${picked.map((p, i) => `${i + 1}) ${p.label}`).join("; ")}. Use look_at_reference to see any other part.\n` : ""}${intel.facts}` : "", refBpText].filter(Boolean).join("\n\n");
   const task = `${prompt}${measured ? `\n\nMEASURED ON THE REFERENCE (a real browser, before you started)\n${measured}` : ""}`;
-  const changed = () => o.onFiles?.(state.files);
+  // what the agent really checked: reference sections it compared side by side, and whether the checks ran after its last change
+  const compared = new Set<number>(); let writes = 0, checkedAt = -1;
+  const changed = () => { writes++; o.onFiles?.(state.files); };
   const put = (path: string, content: string, b64 = false) => { state.files = state.files.some((f) => f.path === path) ? state.files.map((f) => (f.path === path ? { path, content, ...(b64 ? { b64: true } : {}) } : f)) : [...state.files, { path, content, ...(b64 ? { b64: true } : {}) }]; };
 
   const tools: Tool[] = [
@@ -210,7 +212,7 @@ export async function claudeBuild(ref: Ref, brief: Brief, o: ClaudeBuildOptions 
         if (!refBase || !refBp) return { text: "The reference's sections were not read, so sections cannot be compared. Use look_at_reference and look_at_site at the same scroll positions." };
         if (!state.files.some((f) => /\.html$/i.test(f.path))) return { text: "There is no page yet. Write index.html first." };
         const page = String(a.page || "index.html").replace(/^\/+/, ""); const width = Number(a.width) || 1440;
-        const rs = refBp.sections.find((s) => s.i === Number(a.ref_section)); if (!rs) return { text: `The reference has sections S1 to S${refBp.sections.length}.` };
+        const rs = refBp.sections.find((s) => s.i === Number(a.ref_section)); if (rs) compared.add(rs.i); if (!rs) return { text: `The reference has sections S1 to S${refBp.sections.length}.` };
         return withServedSite(state.files, async (base) => {
           const mine = await cam.blueprint(`${base}/${page}`, "site"); if (!mine?.bp.sections.length) return { text: "Your page could not be read in the browser." };
           const ms = mine.bp.sections.find((s) => s.i === Number(a.site_section)); if (!ms) return { text: `Your page has sections S1 to S${mine.bp.sections.length}.` };
@@ -239,6 +241,7 @@ export async function claudeBuild(ref: Ref, brief: Brief, o: ClaudeBuildOptions 
       } },
     { name: "run_checks", description: "Run the site's full check: pages, links, phone layout, motion, brand colour, contrast, contacts, AI look, and facts the client did not give. Returns what is not ok.", parameters: { type: "object", properties: {} },
       run: async () => {
+        checkedAt = writes;
         const cs = [...probeSite(state.files, brief), ...finalVerify(state.files, brief, { existingText: o.existing }), ...(hasTheme(clientTheme) ? themeCheck(state.files, clientTheme) : [])];
         // the generic "AI look" rules (no glow, few gradients, small radii, few shadows, no floating cards, no pill above headings) fought a reference that uses
         // exactly those things (CoinCraft): the agent was told to remove the reference's own style. While a live reference is followed they are reported as
@@ -272,7 +275,17 @@ ${forKind([TYPOGRAPHY, COLOUR, LAYOUT, MOTION, ANTI_SLOP, CRAFT, RESPONSIVE, ACC
   step("The AI is studying the reference and building your website (20 to 40 minutes)…");
   let res;
   try {
-    res = await runAgent({ system, task, images: [...picked.map((p) => p.s), ...(o.screens ?? []).slice(0, 4)], tools, maxSteps, maxTokens: 32_000, deadlineMs: minutes * 60_000, requestTimeoutMs: 10 * 60_000, tier: "strong", think: true, onStep: (s) => step(`${s.replace(/^Agent step/, "Step")} (of up to ${maxSteps})`) });
+    // the build may not finish while reference sections were never compared with the site, or the checks did not run after the last change:
+    // an agent left alone stopped after comparing 3 of 10 sections, and the result looked nothing like the reference
+    const beforeFinish = async (): Promise<string | null> => {
+      if (!state.files.some((f) => /.html$/i.test(f.path))) return null;
+      const left = refBp ? refBp.sections.filter((x) => !compared.has(x.i) && x.h >= 200).map((x) => `S${x.i}${x.heading ? ` ("${x.heading.text.slice(0, 40)}")` : ""}`) : [];
+      const asks: string[] = [];
+      if (left.length) asks.push(`compare_sections for these reference sections you have not compared yet: ${left.join(", ")}. For each, name the differences in composition, type, components and motion, and fix them.`);
+      if (checkedAt !== writes) asks.push("run_checks and test_behaviour again: files changed after the last check.");
+      return asks.length ? `NOT FINISHED YET. Before your report: ${asks.join(" Then ")}` : null;
+    };
+    res = await runAgent({ beforeFinish, maxNudges: 4, system, task, images: [...picked.map((p) => p.s), ...(o.screens ?? []).slice(0, 4)], tools, maxSteps, maxTokens: 32_000, deadlineMs: minutes * 60_000, requestTimeoutMs: 10 * 60_000, tier: "strong", think: true, onStep: (s) => step(`${s.replace(/^Agent step/, "Step")} (of up to ${maxSteps})`) });
   } finally { await cam.close(); }
   if (res.error) notes.push(`The AI stopped early: ${res.error}`);
   if (res.stopped === "steps") notes.push(`The AI used all ${maxSteps} steps. Set CLAUDE_MODE_STEPS higher for more fixing rounds.`);

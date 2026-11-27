@@ -11,6 +11,8 @@ export type ClientTheme = {
   colours: Partial<Record<ColourRole, string>>; gradient: string; headingFont: string; bodyFont: string; headingWeight: string; radius: string; shadows: string;
   /** only: true = use these effects and nothing else; false = these are required, and the reference's other motion may stay */
   motion: { overall: string; speed: string; use: string[]; never: string[]; only: boolean };
+  /** what the client's page uses for type and shape, offered but not applied (a homepage theme takes colours and motion; the reference keeps its look) */
+  pageType?: string;
 };
 
 /** The motion effects a client can ask for, how the builder makes each one, and how the check finds it in the files. */
@@ -60,6 +62,10 @@ export function themeRules(t: ClientTheme): string {
   if (t.headingFont || t.bodyFont) lines.push(`- Fonts: headings ${t.headingFont || "as body"}, body ${t.bodyFont || t.headingFont}${t.headingWeight ? `, heading weight ${t.headingWeight}` : ""} (load a Google font with only these weights; a system font such as Trebuchet MS is used as a font stack, not downloaded).`);
   if (t.radius) lines.push(`- Corner radius: ${t.radius} for cards and panels; buttons follow it.`);
   if (t.shadows) lines.push(`- Shadows: ${t.shadows}.`);
+  // what the theme leaves open is the reference's: its type is most of its look (an earlier build that took the client's Trebuchet MS and 14px corners lost it)
+  if (!t.headingFont && !t.bodyFont) lines.push("- Type: the REFERENCE's own fonts, sizes, weights and letter-spacing (MEASURED above: load them from Google Fonts, the closest match when a font is not there), including its label style (for example small uppercase monospace) and its button text style.");
+  if (!t.radius) lines.push("- Corners and buttons: the REFERENCE's own radius and button shape.");
+  if (t.colours.primary) lines.push("- Where the reference uses its own accent or a dark/light ground, put the matching theme colour there; where it has a signature picture or art (a metal canvas, a gradient), keep it and tint it with the theme colours (the kit's art reads --art-light, --art-mid, --art-dark).");
   const m = t.motion;
   if (/none/i.test(m.overall)) lines.push("- Motion: NONE. No entrance animations, no marquee, no floating; only colour changes on hover and focus.");
   else {
@@ -151,8 +157,10 @@ export function themeFromHtml(html: string): ClientTheme {
   const grad = /(radial|linear)-gradient\([^;]+\)/i.exec(decl(/\.hero\b/, "background") || "")?.[0] ?? "";
   return {
     colours, gradient: grad ? `as on your page: ${grad.replace(/var\(--([\w-]+)\)/g, (_m, n: string) => vars[n.toLowerCase()] ?? n)}` : "",
-    headingFont: headFont, bodyFont, headingWeight: decl(/^h1\b|^h1,/, "font-weight"), radius: rad, shadows: shadowCount ? `soft, only where your page has them (${shadowCount} rules)` : "none",
+    // a homepage gives its COLOURS and MOTION; its type and shape are offered (pageType) but left empty, so the reference keeps its look
+    headingFont: "", bodyFont: "", headingWeight: "", radius: "", shadows: "",
     motion: { overall: keyframes || found.length > 3 ? "lively" : "calm", speed: "normal", use: found, never: [], only: false },
+    pageType: [headFont && `font ${headFont.split(",")[0]}`, rad && `corners ${rad}`, shadowCount ? "soft shadows" : ""].filter(Boolean).join(", "),
   };
 }
 
@@ -162,7 +170,7 @@ export function themeMarkdown(t: ClientTheme, source = ""): string {
   return [`## 12. Theme (your colours, type and motion: these WIN over the reference)`, source ? `<!-- Read from ${source}. Change any line; add effects under Motion. -->` : "",
     "### Colours", row("Primary (buttons, links, highlights)", c.primary), row("Primary dark (hover and pressed)", c["primary dark"]), row("Secondary (a second accent, optional)", c.secondary), row("Highlight (light accent on dark grounds, optional)", c.highlight),
     row("Background (the page)", c.background), row("Surface (cards and panels)", c.surface), row("Dark band (dark sections and footer)", c["dark band"]), row("Text", c.text), row("Muted text", c.muted), row("Border", c.border), row("Gradient (optional)", t.gradient),
-    "### Type and shape", row("Heading font", t.headingFont), row("Body font", t.bodyFont), row("Heading weight", t.headingWeight), row("Corner radius", t.radius), row("Shadows", t.shadows),
+    "### Type and shape", "<!-- Left empty: the reference's fonts, corners and shadows are used." + (t.pageType ? ` Your page uses ${t.pageType}; write them below to use them instead.` : "") + " -->", row("Heading font", t.headingFont), row("Body font", t.bodyFont), row("Heading weight", t.headingWeight), row("Corner radius", t.radius), row("Shadows", t.shadows),
     "### Motion", row("Overall", t.motion.overall), row("Speed", t.motion.speed), "- Use these effects:", ...t.motion.use.map((u) => `  - ${u}`), `- Only these effects: ${t.motion.only ? "yes" : "no"}`, "- Never use:", ...t.motion.never.map((u) => `  - ${u}`),
   ].filter((x) => x !== "").join("\n");
 }
